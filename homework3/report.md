@@ -34,26 +34,26 @@
 
 **① 多項式要拆成「一項一項」。** 多項式 `3x² + 2x` 可以拆成 `3x²` 和 `2x`，每一項要記兩個數字：**係數**和**指數**。所以我先寫一個 `Term`，裡面放 `coef`（係數）和 `exp`（指數）。
 
-**② 用「火車」的方式把每一項串起來。** 鏈結串列就像一列火車：
+**② 用鏈結串列把每一項連起來。**
 
-- 一節車廂叫一個「節點」（`ChainNode`），裡面裝一項 `Term`，還有一條 `link` 連到下一節車廂。
-- 整列火車叫 `Chain`。
-- 「環狀」的意思是最後一節車廂會再連回車頭，變成一個圓圈。
-- 「標頭節點」就是那個車頭。車頭自己不裝資料，只是當記號，所以走一圈回到車頭，就表示走完了。
+- 一個節點（`ChainNode`）裡面放一項 `Term`，還有一個指標 `link`，指向下一個節點。
+- 整個串列叫 `Chain`。
+- 「環狀」的意思是最後一個節點的 `link` 會再指回最前面的節點，變成一個圈。
+- 「標頭節點」（`head`）是放在最前面的一個特別節點。它自己不放資料，只是當起點和終點的記號，所以從它的下一個節點開始走，繞一圈又回到它，就表示走完了。
 
 ```text
-空的：    head ─┐
-           ↑────┘                  （車頭指回自己）
+空的串列：     head ─┐
+                ↑────┘                  （標頭節點的 link 指回自己）
 
-有資料：  head → [3|2] → [2|1] ─┐
-           ↑────────────────────┘   （最後一節指回車頭）
+有資料的串列： head → [3|2] → [2|1] ─┐
+                ↑────────────────────┘   （最後一個節點的 link 指回標頭節點）
 ```
 
-**③ 迭代器像一根「手指」。** `ChainIterator` 是用來走訪串列的。手指指到哪一節，`*it` 就是那一節的資料，`++it` 就是手指移到下一節。`Begin()` 是第一個有資料的車廂，`End()` 是車頭。
+**③ 迭代器用來走訪串列。** `ChainIterator` 是一個指著某個節點的東西，用起來跟指標很像：`*it` 可以取出它指的那個節點裡的資料，`++it` 會讓它移到下一個節點。`Begin()` 回傳第一個有資料的節點，`End()` 回傳標頭節點（走到這裡就代表走完了）。
 
-**④ 加分項：可用空間串列（備用箱）。** 不用的節點如果直接 `delete`，之後要用又得再 `new`，很浪費時間。所以老師教我們把用不到的節點先放進一個「備用箱」（我取名叫 `spare`），要新節點時先去備用箱拿，沒有才 `new`。題目 (e) 說解構子要「把所有節點還給可用空間串列」，就是這個意思。因為我有另外記住最後一節車廂（`tail`），所以 `Clear()` 可以把整串車廂一次放進備用箱，不用一個一個放。
+**④ 加分項：可用空間串列（Available List）。** 節點不用的時候如果直接 `delete`，之後要用又得再 `new`，很浪費時間。所以老師教我們把用不到的節點先接到一條「可用空間串列」（我取名叫 `spare`），之後要新節點時，先從這條串列拿，沒有才 `new`。題目 (e) 說解構子要「把所有節點還給可用空間串列」，就是這個意思。因為我有另外記住最後一個節點（`tail`），所以 `Clear()` 可以把整串節點一次接到可用空間串列上，不用一個一個放。
 
-**⑤ 因為指數由大排到小，所以加減法比上次簡單。** 上次用陣列，每丟一項進去都要從頭找有沒有同指數。這次兩個多項式都已經排好了，只要像「合併兩排已經排好的隊伍」一樣，兩邊各放一根手指，每次比較指數，一次走完就結束了。
+**⑤ 因為指數由大排到小，所以加減法比上次簡單。** 上次用陣列，每丟一項進去都要從頭找有沒有同指數。這次兩個多項式都已經排好了，只要像「合併兩個已經排好的串列」一樣，用兩個迭代器 `pa`、`pb` 分別指著 a 和 b 目前比較的那一項，每次比較指數，一次走完就結束了。
 
 - **加法和減法**：共用同一個函式 `Combine`，`sign` 是 1 就是加，是 -1 就是減。
 - **乘法**：就是國中學的分配律，A 的每一項去乘整個 B，得到一個暫時的多項式，再加進答案裡。
@@ -64,11 +64,11 @@
 
 假設 `a = 3x² + 2x`，`b = x + 5`。
 
-**加法**（兩根手指一起走）：
+**加法**（`pa` 指著 a 目前的項，`pb` 指著 b 目前的項，一起往後走）：
 
 ```text
 pa 指 3x²，pb 指 x    → 指數 2 > 1，先放 3x²，pa 往後
-pa 指 2x， pb 指 x    → 指數一樣，2 + 1 = 3，放 3x，兩根手指都往後
+pa 指 2x， pb 指 x    → 指數一樣，2 + 1 = 3，放 3x，pa、pb 都往後
 pa 走完了，pb 指 5    → 把剩下的 5 搬過來
 答案：3x² + 3x + 5
 ```
@@ -121,7 +121,7 @@ private:
     int exp;    //指數
 };
 template <class T>
-class ChainNode   //一節車廂
+class ChainNode   //串列中的一個節點
 {
     friend class Chain<T>;
     friend class ChainIterator<T>;
@@ -131,11 +131,11 @@ public:
         link = 0;
     }
 private:
-    T data;               //車廂裡的資料
-    ChainNode<T>* link;   //指向下一節車廂
+    T data;               //節點裡的資料
+    ChainNode<T>* link;   //指向下一個節點
 };
 template <class T>
-class ChainIterator   //手指，指著某一節車廂
+class ChainIterator   //迭代器，指向串列中的某一個節點
 {
 public:
     ChainIterator(ChainNode<T>* start = 0)
@@ -150,7 +150,7 @@ public:
     {
         return &(cur->data);
     }
-    ChainIterator& operator++()   //手指往下一節
+    ChainIterator& operator++()   //移到下一個節點
     {
         cur = cur->link;
         return *this;
@@ -170,10 +170,10 @@ public:
         return cur == r.cur;
     }
 private:
-    ChainNode<T>* cur;   //手指現在指的節點
+    ChainNode<T>* cur;   //目前指向的節點
 };
 template <class T>
-class Chain   //環狀串列，head 是車頭(不放資料)
+class Chain   //環狀串列，head 是標頭節點(不放資料)
 {
 public:
     typedef ChainIterator<T> iterator;
@@ -187,16 +187,16 @@ public:
     void Clear();
     static void FreeAvailable();
 private:
-    ChainNode<T>* head;          //車頭
-    ChainNode<T>* tail;          //最後一節
-    static ChainNode<T>* spare;  //備用箱 (可用空間串列)
+    ChainNode<T>* head;          //標頭節點
+    ChainNode<T>* tail;          //最後一個節點
+    static ChainNode<T>* spare;  //可用空間串列
     static ChainNode<T>* GetNode();
     static void RetNode(ChainNode<T>* node);
 };
 template <class T>
-ChainNode<T>* Chain<T>::spare = 0;   //一開始備用箱是空的
+ChainNode<T>* Chain<T>::spare = 0;   //一開始可用空間串列是空的
 template <class T>
-ChainNode<T>* Chain<T>::GetNode()   //要節點：備用箱有就拿，沒有才new
+ChainNode<T>* Chain<T>::GetNode()   //要節點：可用空間串列有就拿，沒有才new
 {
     ChainNode<T>* node;
     if (spare != 0)
@@ -212,13 +212,13 @@ ChainNode<T>* Chain<T>::GetNode()   //要節點：備用箱有就拿，沒有才
     return node;
 }
 template <class T>
-void Chain<T>::RetNode(ChainNode<T>* node)   //還節點：放到備用箱最前面
+void Chain<T>::RetNode(ChainNode<T>* node)   //還節點：放到可用空間串列最前面
 {
     node->link = spare;
     spare = node;
 }
 template <class T>
-Chain<T>::Chain()   //空串列：車頭指回自己
+Chain<T>::Chain()   //空串列：標頭節點指回自己
 {
     head = GetNode();
     head->link = head;
@@ -234,7 +234,7 @@ Chain<T>::Chain(const Chain& b)   //複製建構子
         InsertBack(*it);
 }
 template <class T>
-Chain<T>::~Chain()   //解構子：全部節點還給備用箱
+Chain<T>::~Chain()   //解構子：全部節點還給可用空間串列
 {
     Clear();
     RetNode(head);
@@ -254,7 +254,7 @@ ChainIterator<T> Chain<T>::Begin() const   //第一個有資料的節點
     return iterator(head->link);
 }
 template <class T>
-ChainIterator<T> Chain<T>::End() const   //車頭，走回車頭就是走完一圈
+ChainIterator<T> Chain<T>::End() const   //標頭節點，走回標頭節點就是走完一圈
 {
     return iterator(head);
 }
@@ -263,12 +263,12 @@ void Chain<T>::InsertBack(const T& x)   //接在最後面
 {
     ChainNode<T>* node = GetNode();
     node->data = x;
-    node->link = head;   //新的最後一節要指回車頭
+    node->link = head;   //新的最後一個節點要指回標頭節點
     tail->link = node;
     tail = node;
 }
 template <class T>
-void Chain<T>::Clear()   //整串一次放進備用箱
+void Chain<T>::Clear()   //整串一次放進可用空間串列
 {
     if (head->link != head)
     {
@@ -279,7 +279,7 @@ void Chain<T>::Clear()   //整串一次放進備用箱
     }
 }
 template <class T>
-void Chain<T>::FreeAvailable()   //程式結束前，真的把備用箱的節點delete
+void Chain<T>::FreeAvailable()   //程式結束前，真的把可用空間串列的節點delete
 {
     while (spare != 0)
     {
@@ -308,7 +308,7 @@ private:
 };
 Polynomial::Polynomial() {}   //建構子：空的多項式就是 0
 Polynomial::Polynomial(const Polynomial& b) : poly(b.poly) {}   //複製建構子
-Polynomial::~Polynomial()   //解構子：節點還給備用箱
+Polynomial::~Polynomial()   //解構子：節點還給可用空間串列
 {
     poly.Clear();
 }
@@ -325,8 +325,8 @@ void Polynomial::Attach(int c, int e)
 Polynomial Polynomial::Combine(const Polynomial& b, int sign) const
 {
     Polynomial ans;
-    Chain<Term>::iterator pa = poly.Begin(), endA = poly.End();     //a 的手指
-    Chain<Term>::iterator pb = b.poly.Begin(), endB = b.poly.End(); //b 的手指
+    Chain<Term>::iterator pa = poly.Begin(), endA = poly.End();     //pa 指向 a 目前的項
+    Chain<Term>::iterator pb = b.poly.Begin(), endB = b.poly.End(); //pb 指向 b 目前的項
     while (pa != endA && pb != endB)
     {
         if (pa->exp == pb->exp)   //指數一樣，係數相加(減)
@@ -446,7 +446,7 @@ int main()
         cout << "d = " << d << endl;
         cout << "a(2) = " << a.Evaluate(2) << endl;
     }
-    Chain<Term>::FreeAvailable();   //把備用箱的節點真的刪掉
+    Chain<Term>::FreeAvailable();   //把可用空間串列的節點真的刪掉
     return 0;
 }
 ```
@@ -454,10 +454,10 @@ int main()
 ### 一些重點
 
 - **有 `friend` 是因為**資料是私有的（`private`）。`ChainNode` 的 `data` 和 `link` 要讓 `Chain`、`ChainIterator` 讀，所以在 `ChainNode` 裡寫 `friend`；`Term` 的 `coef` 和 `exp` 要讓 `Polynomial` 和 `<<` 讀，所以在 `Term` 裡寫 `friend`。`<<` 不是 `Polynomial` 的成員函式，所以也要在 `Polynomial` 裡再寫一次 `friend`。
-- **`Chain` 只有車頭的時候就是空的。** 空串列不是指向 `NULL`，而是車頭指回自己。所以走訪時「結束的條件」是**走回車頭**（`it != End()`），不是 `it != 0`。
+- **`Chain` 只有標頭節點的時候就是空的。** 空串列不是指向 `NULL`，而是標頭節點的 `link` 指回自己。所以走訪時「結束的條件」是**走回標頭節點**（`it != End()`），不是 `it != 0`。
 - **`Polynomial` 的複製建構子很短：** 因為真正在管節點的是 `Chain`，我已經在 `Chain` 裡寫好複製建構子和 `operator=`，`Polynomial` 只要呼叫它們就好。這樣不會變成兩個多項式共用同一串節點。
-- **template 的 static 變數要在 class 外面再寫一次：** `spare` 是 `static`，所有 `Chain<Term>` 共用同一個備用箱，初始值要在 class 外面寫 `ChainNode<T>* Chain<T>::spare = 0;`，沒寫的話編譯會過不了。
-- **`main` 裡多一層大括號：** 是為了讓 `a`、`b` 這些多項式先消失（把節點放回備用箱），最後再用 `FreeAvailable()` 把備用箱裡的節點真的 `delete` 掉，這樣才不會有記憶體洩漏。
+- **template 的 static 變數要在 class 外面再寫一次：** `spare` 是 `static`，所有 `Chain<Term>` 共用同一條可用空間串列，初始值要在 class 外面寫 `ChainNode<T>* Chain<T>::spare = 0;`，沒寫的話編譯會過不了。
+- **`main` 裡多一層大括號：** 是為了讓 `a`、`b` 這些多項式先消失（把節點還給可用空間串列），最後再用 `FreeAvailable()` 把可用空間串列裡的節點真的 `delete` 掉，這樣才不會有記憶體洩漏。
 - **`operator>>`、`operator<<` 最後要 `return in` / `return out` 是因為**這樣才能連著寫：`cout << "a = " << a << endl;`。
 
 ## 效能分析
@@ -468,13 +468,13 @@ int main()
 
 | 功能 | 時間複雜度 | 白話原因 |
 |------|-----------|----------|
-| `InsertBack`（接在最後面） | **O(1)** | 有記住最後一節 `tail`，直接接上去，不用從頭找 |
-| `GetNode`、`RetNode` | **O(1)** | 從備用箱拿一個，或放一個進去，都只動最前面 |
-| `Clear`（清空） | **O(1)** | 整串車廂一次接到備用箱，不用一個一個放 |
+| `InsertBack`（接在最後面） | **O(1)** | 有記住最後一個節點 `tail`，直接接上去，不用從頭找 |
+| `GetNode`、`RetNode` | **O(1)** | 從可用空間串列拿一個，或放一個進去，都只動最前面 |
+| `Clear`（清空） | **O(1)** | 整串節點一次接到可用空間串列，不用一個一個放 |
 | 複製建構子、`operator=` | O(n) | 每一項複製一次 |
 | 輸入 `>>` | O(k)，k 是輸入的項數 | 每輸入一項就接在最後面，接一次是 O(1) |
 | 輸出 `<<` | O(n) | 每一項印一次 |
-| 加法 `+`、減法 `-` | **O(n + m)** | 兩根手指各走一遍，不會走回頭路 |
+| 加法 `+`、減法 `-` | **O(n + m)** | `pa`、`pb` 各走一遍，不會走回頭路 |
 | 乘法 `*` | O(n × (n + m))，n = m 時是 **O(n²)** | A 每一項（n 次）都要做一個暫時多項式 O(m)，再加進答案 O(答案長度 + m)，答案最多 n+m−1 項 |
 | `Evaluate`（求值） | **O(n)** | 每一項算一次（把 `pow` 當成一步） |
 
@@ -482,11 +482,11 @@ int main()
 
 | 功能 | 空間複雜度 | 白話原因 |
 |------|-----------|----------|
-| 一個多項式 | O(n) | n 項就要 n 個節點（另外多一個車頭） |
+| 一個多項式 | O(n) | n 項就要 n 個節點（另外多一個標頭節點） |
 | 加法、減法 | O(n + m) | 答案最多 n+m 項 |
 | 乘法 | O(n + m) | 答案最多 n+m−1 項，過程中的暫時多項式最多 m 項 |
 | `Evaluate` | O(1) | 只用一個變數 `s` 存總和 |
-| 備用箱 `spare` | 最多是用過的節點數 | 回收的節點先放著等下次用，程式結束前用 `FreeAvailable()` 真的刪掉 |
+| 可用空間串列 `spare` | 最多是用過的節點數 | 回收的節點先留著等下次用，程式結束前用 `FreeAvailable()` 真的刪掉 |
 
 這次 `+`、`-`、`*` 的參數都是 `const Polynomial&`（傳參考），不會像上次一樣每次呼叫都多複製一份對方，所以不會多花 O(m) 的空間。
 
@@ -669,16 +669,16 @@ n 每變成 2 倍，時間會變幾倍？
 
 ### 這次學到什麼
 
-1. **同樣的功能，換一種資料結構，速度差很多。** 上次用陣列，每丟一項都要從頭找同指數，`Mult` 是 O(n³)。這次改成「排好序的鏈結串列」，兩根手指一起走就能合併，`Mult` 變成 O(n²)，量測的時間也真的差了幾十倍。
-2. **標頭節點和環狀很好用。** 有了車頭，空的串列也有一個節點可以指，不用特別去判斷「是不是第一個節點」。而且走訪的結束條件很統一，就是「走回車頭」。
-3. **可用空間串列是在省時間。** 節點不用的時候不 `delete`，先放進備用箱，要用再拿。我又多記了 `tail`，所以 `Clear()` 可以把整串節點一次放進去，只要 O(1)。
+1. **同樣的功能，換一種資料結構，速度差很多。** 上次用陣列，每丟一項都要從頭找同指數，`Mult` 是 O(n³)。這次改成「排好序的鏈結串列」，用兩個迭代器一起走就能合併，`Mult` 變成 O(n²)，量測的時間也真的差了幾十倍。
+2. **標頭節點和環狀很好用。** 有了標頭節點，空的串列也有一個節點可以指，不用特別去判斷「是不是第一個節點」。而且走訪的結束條件很統一，就是「走回標頭節點」。
+3. **可用空間串列是在省時間。** 節點不用的時候不 `delete`，先接到可用空間串列，要用再拿。我又多記了 `tail`，所以 `Clear()` 可以把整串節點一次接過去，只要 O(1)。
 4. **template 有一些小規定。** 像 `static` 變數 `spare` 要在 class 外面再寫一次 `ChainNode<T>* Chain<T>::spare = 0;`，還有 `friend` 要搭配「前置宣告」，不然編譯器會不知道 `Polynomial`、`Chain` 是什麼。
 5. **把大問題拆成小函式。** 跟上次的 `NewTerm` 一樣，這次把「接一項」交給 `Attach`、「加減共用」交給 `Combine`，其他函式就變得很短。
 
 ### 遇到的困難
 
 - `template`、`friend`、前置宣告全部混在一起，剛看到的時候真的會頭暈。後來把它們想成「誰需要用誰的資料」，就比較好懂：節點的資料是私有的，所以要讓 `Chain` 和迭代器當朋友。
-- 環狀串列最容易搞錯的地方是結束條件。普通的鏈結串列是走到 `NULL` 就停，但環狀串列的最後一節是指回車頭，如果還用 `!= 0` 來判斷，程式會永遠轉不停。
+- 環狀串列最容易搞錯的地方是結束條件。普通的鏈結串列是走到 `NULL` 就停，但環狀串列的最後一個節點是指回標頭節點，如果還用 `!= 0` 來判斷，程式會永遠轉不停。
 - 乘法的 `ans = ans + temp` 看起來很簡單，但其實每次都會把答案複製一遍，這是它變成 O(n²) 的原因之一。
 - 加減法是靠「兩邊都由大到小排好」才能這樣合併，所以輸入的時候指數順序一定要對，不然答案會錯。
 
@@ -688,8 +688,8 @@ n 每變成 2 倍，時間會變幾倍？
 2. **乘法可以更快。** 現在每乘完一項就要複製一次答案。如果改成直接合併，不要複製，或是用「分成兩半各自乘再相加」的方法，速度還能再提升。
 3. **求值可以不用 `pow`。** 可以從高次項往下，用「前一項的值再乘 x」的方式（類似秦九韶／Horner 的方法），每一項少算一次次方。
 4. **係數改成 `float` 或 `double`。** 現在係數只能是整數，如果要像上次一樣支援 `2.5x²`，要把 `Term` 的 `coef` 改掉。
-5. **備用箱現在是全部共用的 `static`。** 小程式沒問題，但如果有很多執行緒同時用，就會有問題，要再加保護才行。
+5. **可用空間串列現在是全部共用的 `static`。** 小程式沒問題，但如果有很多執行緒同時用，就會有問題，要再加保護才行。
 
 ### 最後的總結
 
-這次的作業比上次難不少，光是弄清楚 `ChainNode`、`Chain`、`ChainIterator`、`Polynomial` 四個東西誰管誰，就花了不少時間。不過把它想成「火車、車頭、手指、備用箱」之後，就沒有那麼可怕了。做完之後拿來跟上次的陣列版比較，看到 `Mult` 從十秒變成不到零點二秒，真的有感覺到「資料結構選對了，程式差這麼多」。雖然過程中卡關的時間比較多，但最後每個測試都跟手算一樣，還是滿有成就感的。
+這次的作業比上次難不少，光是弄清楚 `ChainNode`、`Chain`、`ChainIterator`、`Polynomial` 四個東西誰管誰，就花了不少時間。不過自己把節點和指標一條一條畫出來之後，就沒有那麼可怕了。做完之後拿來跟上次的陣列版比較，看到 `Mult` 從十秒變成不到零點二秒，真的有感覺到「資料結構選對了，程式差這麼多」。雖然過程中卡關的時間比較多，但最後每個測試都跟手算一樣，還是滿有成就感的。
