@@ -20,7 +20,7 @@
 | (h) | 乘法 | `operator*` |
 | (i) | 代入求值 | `Evaluate` |
 
-另外我們要依序實作五個東西：
+另外我們要依序實作底下的五個東西
 
 1. `ChainNode`（節點，template）
 2. `Chain`（環狀串列，template）
