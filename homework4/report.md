@@ -1,610 +1,1053 @@
 # 41443102
 
-作業三：環狀串列鏈結多項式Polynomial
+# 作業四：環狀鏈結串列稀疏矩陣 SparseMatrix
 
-# 題目：環狀串列鏈結多項式Polynomial
+## 題目：環狀鏈結串列稀疏矩陣 SparseMatrix
 
 ## 解題說明
 
-這次要做一個 `Polynomial` 多項式類別，用**含標頭節點的環狀鏈結串列**來存，題目要我們做出下面這九個功能，並且測試它這樣
+這次的作業要我們做一個 `SparseMatrix` 類別，也就是稀疏矩陣，並且使用含有標頭節點的環狀鏈結串列來儲存資料。
+
+一開始看到稀疏矩陣，其實不知道跟一般矩陣有什麼差別，後來才知道，原來稀疏矩陣就是裡面有很多 0 的矩陣。
+
+例如：
+
+```text
+0 0 5
+0 0 0
+3 0 7
+```
+
+這個矩陣總共有 9 個位置，但是只有 3 個數字不是 0。
+
+如果使用一般的二維陣列，就要把全部 9 個數字都存起來，連 0 也要存。
+
+但稀疏矩陣的想法是：
+
+**既然大部分都是 0，那就只存不是 0 的數字就好了。**
+
+所以剛剛的矩陣只需要記錄：
+
+```text
+row  col  value
+0    2     5
+2    0     3
+2    2     7
+```
+
+這樣就不用浪費空間儲存一堆 0。
+
+不過這次不能直接使用一般陣列儲存矩陣，而是要使用環狀鏈結串列（Circular Linked List）。
+
+而且每個非零元素都要有兩個方向的連結：
+
+- `right`：連接同一列的下一個非零元素。
+- `down`：連接同一行的下一個非零元素。
+
+這樣就可以從橫向或縱向走訪矩陣。
+
+### 題目要求的功能
 
 | 代號 | 功能 | 函式 |
-|------|------|-----------|
-| (a) | 輸入 | `operator>>` |
-| (b) | 輸出 | `operator<<` |
-| (c) | 複製建構子 | `Polynomial(const Polynomial& b)` |
-| (d) | 指定運算子 | `operator=` |
-| (e) | 解構子 | `~Polynomial()` |
-| (f) | 加法 | `operator+` |
-| (g) | 減法 | `operator-` |
-| (h) | 乘法 | `operator*` |
-| (i) | 代入求值 | `Evaluate` |
+|---|---|---|
+| (a) | 輸入矩陣 | `operator>>` |
+| (b) | 輸出矩陣 | `operator<<` |
+| (c) | 矩陣加法 | `operator+` |
+| (d) | 矩陣乘法 | `operator*` |
+| (e) | 建構子 | `SparseMatrix()` |
+| (f) | 解構子 | `~SparseMatrix()` |
+| (g) | 矩陣轉置 | `Transpose()` |
 
-另外我們要依序實作底下的五個東西
+另外，因為程式有使用 `new` 建立節點，所以我還加入：
 
-1. `ChainNode`（節點，template）
-2. `Chain`（環狀串列，template）
-3. `ChainIterator`（迭代器，template）
-4. `Polynomial`（多項式）
-5. `Available Lists`（可用空間串列，**加分項**）
+1. 複製建構子 `SparseMatrix(const SparseMatrix& other)`
+2. 指定運算子 `operator=`
+3. `initialize()` 建立矩陣
+4. `clear()` 清除矩陣
+5. `insert()` 插入非零元素
+6. `getValue()` 取得指定位置的數值
 
-### 我的想法How to do?
+最後再加入選單，讓使用者可以選擇要進行哪一種運算。
 
-**① 多項式要拆成一項一項的，** 多項式 `3x² + 2x` 可拆成 `3x²` 和 `2x`，每一項要記兩個數字，**係數**和**指數**，所以先寫一個 `Term`，裡面放 `coef`是係數和 `exp`指數。
+---
 
-**② 用鏈結串列把每一項連起來。**
+## 我的想法 How to do?
 
-- 一個節點（`ChainNode`）裡面放一項 `Term`，還有一個指標 `link`，指向下一個節點。
-- 整個串列叫 `Chain`。
-- 環狀的意思是最後一個節點的 `link` 會再指回最前面的節點，變成一個圈。
-- 標頭節點（`head`）是放在最前面的一個特別節點。它自己不放資料，只是當起點和終點的記號，所以從它的下一個節點開始走，繞一圈又回到它，就表示走完了。
+### ① 先想辦法只儲存不是 0 的數字
 
-**③ 迭代器用來走訪串列。** `ChainIterator` 是一個指著某個節點的東西，用起來跟指標很像`*it` 可以取出它指的那個節點裡的資料，`++it` 會讓它移到下一個節點。`Begin()` 回傳第一個有資料的節點，`End()` 回傳標頭節點，啊走到這裡就代表走完了。
+一般矩陣會把所有數字都存起來。
 
-**④ 加分項：可用空間串列（Available List）。** 節點不用的時候如果直接 `delete`，之後要用又得再 `new`，很浪費時間。所以我們把用不到的節點先接到一條可用空間串列我取名叫 `spare`，之後要新節點時，先從這條串列拿，沒有才 `new`。題目 (e) 說解構子要把所有節點還給可用空間串列，就是這個意思。因為我有另外記住最後一個節點（`tail`），所以 `Clear()` 可以把整串節點一次接到可用空間串列上，不用一個一個放。
-
-**⑤ 因為指數由大排到小，所以加減法比上次簡單。** 上次用陣列，每丟一項進去都要從頭找有沒有同指數。這次兩個多項式都已經排好了，只要像「合併兩個已經排好的串列」一樣，用兩個迭代器 `pa`、`pb` 分別指著 a 和 b 目前比較的那一項，每次比較指數，一次走完就結束了。
-
-- **加法和減法**：共用同一個函式 `Combine`，`sign` 是1就是加，是-1就是減。
-- **乘法**：就是國中學的分配律，A的每一項去乘整個B，得到一個暫時的多項式，再加進答案裡。
-- **求值**：每一項算係數× x的指數次方，全部加起來。
-- **係數是 0 的項不存**：`Attach` 會把它擋掉，所以 `a - a` 會是空的串列，印出來就是 `0`。
-
-### 舉例說明
-
-假設 `a = 3x² + 2x`，`b = x + 5`。
-
-**加法**（`pa` 指著 a 目前的項，`pb` 指著b目前的項，一起往後走）
+例如：
 
 ```text
-pa指3x²，pb指x → 指數2>1，先放3x²，pa 往後
-pa指2x， pb指x → 指數一樣，2+1=3，放3x，pa、pb 都往後
-pa走完了，pb指5 → 把剩下的5搬過來
-答案3x² + 3x + 5
+0 5 0
+0 0 0
+3 0 7
 ```
 
-**減法**：走法一樣，只是遇到b的項要把係數變成負的。答案：`3x² + x - 5`。
+如果用二維陣列：
 
-**乘法**：
+```cpp
+int matrix[3][3];
+```
+
+就需要儲存 9 個整數。
+
+但其實只有 5、3、7 是有用的資料。
+
+所以我決定讓每個節點只記錄三個東西：
+
+```cpp
+int row;
+int col;
+int value;
+```
+
+例如：
+
+```cpp
+Node(2, 0, 3)
+```
+
+代表：
 
 ```text
-a 的 3x² × (x + 5) = 3x³ + 15x² → 答案先變成 3x³ + 15x²
-a 的 2x  × (x + 5) = 2x² + 10x  → 加進答案，15x² + 2x² = 17x²
-答案：3x³ + 17x² + 10x
+第 2 列
+第 0 行
+數值是 3
 ```
 
-**求值**：把 `x = 2` 代進 `a`：`3×2² + 2×2 = 12 + 4 = 16`。
+也就是：
 
-### 輸入格式
+```cpp
+matrix[2][0] = 3;
+```
 
-先輸入有幾項，再輸入每一項的係數、指數，**指數要由大到小**，例如 `3x¹⁴ + 2x⁸ + 1` 要輸入：
+這樣就可以只建立有數字的節點。
+
+### ② 使用鏈結串列連接每個非零元素
+
+這次和上次多項式作業不太一樣。
+
+上次一個節點只需要：
+
+```cpp
+Node* link;
+```
+
+因為多項式只要照順序連接每一項就好了。
+
+但是這次矩陣有列和行，所以需要：
+
+```cpp
+Node* right;
+Node* down;
+```
+
+`right` 負責連接同一列。
+
+`down` 負責連接同一行。
+
+例如：
 
 ```text
-3 3 14 2 8 1 0
+0 5 0
+3 0 7
 ```
 
-第一個 `3` 是共有3項，後面是三組係數、指數：`3 14`、`2 8`、`1 0`。
+橫向連接可以想成：
+
+```text
+第 0 列：
+Header0 -> 5 -> Header0
+
+第 1 列：
+Header1 -> 3 -> 7 -> Header1
+```
+
+因為是環狀鏈結串列，所以最後一個節點不是指向 `NULL`，而是指回標頭節點。
+
+這樣走回標頭節點，就代表這一列已經走完了。
+
+縱向也是相同的概念，只是改用 `down`。
+
+### ③ 使用 Header Node 管理矩陣
+
+這次每一列和每一行都需要標頭節點。
+
+例如一個 `2 × 3` 的矩陣。
+
+代表：
+
+- 2 列
+- 3 行
+
+所以需要：
+
+```cpp
+max(2, 3) = 3
+```
+
+個 Header Node。
+
+程式使用：
+
+```cpp
+int count = max(rows, cols);
+```
+
+計算需要多少個標頭節點。
+
+再用：
+
+```cpp
+headers = new Node*[count];
+```
+
+建立一個存放節點指標的*態陣*。
+
+這裡的 `Node**` 一開始真的有點難*。
+
+後來我把它想成：
+
+**一個*以放很多個 Node 指標的陣列。**
+
+例如：
+
+```*pp
+headers[0]
+headers[1]
+headers[2]
+```
+
+*個位置都可以指向一個 Header Node。
+
+另外，我使用：
+
+*``cpp
+Node* next;
+```
+
+把 Header Node 連接成環狀串列。
+
+所以這次一個節點有三種指標：
+
+| 指標 | 功能 |
+|---|---|
+| `right` | 連接同一列的非零元素 |
+| `down` | 連接同一行的非零元素 |
+| `next` | 連接 Header Node |
+
+這樣三種連結就不會互相影響。
+
+不過這是我為了讓程式比較容易理解而增加的設計，和題目原本使用的節點結構有一點不同。
+
+### ④ 插入節點是整份作業最重要的部分
+
+我覺得這次最難的地方就是 `insert()`。
+
+因為插入一個數字，不是只要放進去就好了。
+
+還必須同時更新：
+
+1. 橫向鏈結串列。
+2. 縱向鏈結串列。
+
+例如：
+
+```cpp
+insert(1, 2, 7);
+```
+
+代表要把 7 放到第 1 列、第 2 行。
+
+程式會先找到這一列應該插入的位置：
+
+```cpp
+Node* rowPrev = headers[r];
+```
+
+再使用：
+
+```cpp
+while (rowPrev->right != headers[r] &&
+       rowPrev->right->col < c)
+```
+
+尋找正確位置。
+
+找到後建立節點：
+
+```cpp
+Node* newNode = new Node(r, c, value);
+```
+
+接著更新橫向連結：
+
+```cpp
+newNode->right = rowPrev->right;
+rowPrev->right = newNode;
+```
+
+這兩行可以想成：
+
+原本：
+
+```text
+A -> B
+```
+
+現在要插入 N：
+
+```text
+A -> N -> B
+```
+
+第一行先讓 N 指向 B。
+
+第二行再讓 A 指向 N。
+
+縱向也是一樣：
+
+```cpp
+newNode->down = colPrev->down;
+colPrev->down = newNode;
+```
+
+這樣一個節點就同時接到兩條鏈結串列。
+
+**這次我覺得最重要的觀念，就是一個節點可以同時被不同方向的指標連接。**
+
+### ⑤ 矩陣加法使用兩個指標一起走
+
+假設：
+
+矩陣 A：
+
+```text
+1 0
+0 2
+```
+
+矩陣 B：
+
+```text
+3 4
+0 5
+```
+
+加起來：
+
+```text
+4 4
+0 7
+```
+
+這次因為每一列的節點已經按照行座標排列，所以不用把所有位置都拿出來計算。
+
+可以使用兩個指標：
+
+```cpp
+Node* a = headers[i]->right;
+Node* bb = b.headers[i]->right;
+```
+
+分別指向 A 和 B 目前這一列的非零元素。
+
+接著比較它們的位置。
+
+有三種情況：
+
+1. A 的行座標比較小，就先放 A 的數字。
+2. B 的行座標比較小，就先放 B 的數字。
+3. 兩個行座標相同，就把數值相加。
+
+例如：
+
+```text
+A: (0,1,5)
+B: (0,1,3)
+```
+
+因為位置一樣，所以：
+
+```text
+5 + 3 = 8
+```
+
+最後放入：
+
+```cpp
+result.insert(0, 1, 8);
+```
+
+如果相加後變成 0，就不建立節點。
+
+這樣才能保持稀疏矩陣只儲存非零元素的特性。
+
+### ⑥ 矩陣乘法和一般乘法不一樣
+
+這次矩陣乘法是我比較容易搞混的地方。
+
+一開始會以為矩陣乘法就是兩個矩陣相同位置直接相乘。
+
+但其實不是。
+
+矩陣乘法是：
+
+**A 的一整列乘上 B 的一整行，再把結果加起來。**
+
+例如：
+
+```text
+A:
+1 0
+0 2
+
+B:
+3 4
+0 5
+```
+
+計算：
+
+```text
+左上：1×3 + 0×0 = 3
+右上：1×4 + 0×5 = 4
+左下：0×3 + 2×0 = 0
+右下：0×4 + 2×5 = 10
+```
+
+所以：
+
+```text
+A × B:
+3 4
+0 10
+```
+
+程式裡面：
+
+```cpp
+int k = a->col;
+```
+
+取得 A 目前非零元素的行座標。
+
+接著：
+
+```cpp
+Node* bb = b.headers[k]->right;
+```
+
+找到 B 的第 `k` 列。
+
+因為矩陣乘法的規則是：
+
+```text
+C[i][j] = A[i][k] × B[k][j] 的總和
+```
+
+所以 A 的行座標 `k`，要對應 B 的列座標 `k`。
+
+接著：
+
+```cpp
+int oldValue = result.getValue(i, j);
+```
+
+取得目前已經累積的數字。
+
+再計算：
+
+```cpp
+int newValue = oldValue + a->value * bb->value;
+```
+
+最後：
+
+```cpp
+result.insert(i, j, newValue);
+```
+
+更新結果矩陣。
+
+這樣就可以完成乘法。
+
+### ⑦ 矩陣轉置就是把列和行交換
+
+轉置相對比較容易理解。
+
+例如：
+
+原本：
+
+```text
+1 2 3
+4 5 6
+```
+
+轉置後：
+
+```text
+1 4
+2 5
+3 6
+```
+
+原本是 `2 × 3`，轉置後變成 `3 × 2`。
+
+所以程式先建立：
+
+```cpp
+SparseMatrix result(cols, rows);
+```
+
+再把原本的 `row` 和 `col` 交換：
+
+```cpp
+result.insert(current->col,
+              current->row,
+              current->value);
+```
+
+例如：
+
+```text
+(0,2,7)
+```
+
+轉置後：
+
+```text
+(2,0,7)
+```
+
+數字不變，只有位置交換。
+
+### ⑧ 加入選單讓程式比較方便測試
+
+原本的程式輸入 A 和 B 後，就會直接把所有結果印出來。
+
+後來我想改成：
+
+**先輸入兩個矩陣，再讓使用者選擇想看的功能。**
+
+所以加入：
+
+```cpp
+do {
+    // Display menu
+} while (choice != 7);
+```
+
+以及：
+
+```cpp
+switch (choice)
+```
+
+讓使用者可以選擇：
+
+| 選項 | 功能 |
+|---|---|
+| 1 | 顯示矩陣 A |
+| 2 | 顯示矩陣 B |
+| 3 | A + B |
+| 4 | A × B |
+| 5 | A 的轉置 |
+| 6 | B 的轉置 |
+| 7 | 結束程式 |
+
+這樣只要輸入一次 A 和 B，就可以一直測試不同功能。
+
+不用每次想看加法或乘法，都重新執行程式。
+
+---
 
 ## 程式實作
 
 ### 程式碼
 
+這次程式主要分成：
+
+1. `Node`：儲存非零元素。
+2. `initialize()`：建立矩陣和 Header Node。
+3. `clear()`：釋放記憶體。
+4. `insert()`：插入或更新非零元素。
+5. `getValue()`：取得指定位置的數值。
+6. `operator>>`：輸入矩陣。
+7. `operator<<`：輸出矩陣。
+8. `operator+`：矩陣加法。
+9. `operator*`：矩陣乘法。
+10. `Transpose()`：矩陣轉置。
+11. `main()`：選單功能。
+
+完整程式碼放在 `SparseMatrix.cpp`。
+
+---
+
+## 一些重點
+
+### 1. 為什麼要使用 friend？
+
+因為 `SparseMatrix` 裡面的：
+
 ```cpp
-#include <iostream>
-#include <cmath>     //要用pow()算次方的
-using namespace std;
-template <class T> class Chain;           
-template <class T> class ChainIterator;   
-struct Term {    
-    int coef;    // 係數
-    int exp;     // 指數
-    Term(int c = 0, int e = 0)  
-    {
-        coef = c;
-        exp = e;
-    }
-};
-template <class T>
-class ChainNode   //串列的節點 一個節點存一筆資料
-{
-    friend class Chain<T>;          
-    friend class ChainIterator<T>;  
-public:
-    ChainNode() { link = 0; }   
-private:
-    T data;               
-    ChainNode<T>* link;   
-};
-template <class T>
-class ChainIterator   
-{
-public:
-    ChainIterator(ChainNode<T>* start = 0) { cur = start; } 
-    T& operator*() const { return cur->data; }       
-    T* operator->() const { return &(cur->data); }   
-    ChainIterator& operator++()   
-    {
-        cur = cur->link;
-        return *this;
-    }
-    ChainIterator operator++(int)   
-    {
-        ChainIterator old = *this;
-        cur = cur->link;
-        return old;
-    }
-    bool operator!=(const ChainIterator& other) const { return cur != other.cur; }   //比較是不是指到不同節點
-    bool operator==(const ChainIterator& other) const { return cur == other.cur; }   //比較是不是指到同一個節點
-private:
-    ChainNode<T>* cur;   //目前指到的節點 
-};
-template <class T>
-class Chain   
-{
-public:
-    typedef ChainIterator<T> iterator;   
-    Chain()   
-    {
-        head = GetNode();
-        head->link = head;
-        tail = head;
-    }
-    Chain(const Chain& other)   //複製建構子
-    {
-        head = GetNode();
-        head->link = head;
-        tail = head;
-        for (iterator it = other.Begin(); it != other.End(); ++it)
-            InsertBack(*it);
-    }
-    Chain& operator=(const Chain& other)   //指定運算
-    {
-        if (this != &other)   
-        {
-            Clear();
-            for (iterator it = other.Begin(); it != other.End(); ++it)
-                InsertBack(*it);
-        }
-        return *this;
-    }
-    ~Chain()   //解構子
-    {
-        Clear();
-        RetNode(head);
-    }
-    iterator Begin() const { return iterator(head->link); }   
-    iterator End() const { return iterator(head); }           //標頭節點
-    void InsertBack(const T& x) 
-    {   
-        ChainNode<T>* node = GetNode();   
-        node->data = x;                   
-        node->link = head;                
-        tail->link = node;               
-        tail = node;                    
-    }
-    void Clear()   
-    {
-        if (head->link != head)   //不是空串列才需要處理
-        {
-            tail->link = spare;     
-            spare = head->link;    
-            head->link = head;      
-            tail = head;
-        }
-    }
-    static void FreeAvailable()   //程式結束前，把可用空間串列的節點真的delete掉
-    {
-        while (spare != 0)
-        {
-            ChainNode<T>* temp = spare;
-            spare = spare->link;
-            delete temp;
-        }
-    }
-private:
-    ChainNode<T>* head;          //標頭節點
-    ChainNode<T>* tail;          //最後一個節點
-    static ChainNode<T>* spare;  //可用空間串列 所有Chain共用同一條
-    static ChainNode<T>* GetNode()   
-    {
-        ChainNode<T>* node;
-        if (spare != 0)
-        {
-            node = spare;            //可用空間串列拿第一個
-            spare = spare->link;     //可用空間串列往後移一個
-        }
-        else
-        {
-            node = new ChainNode<T>; 
-        }
-        node->link = 0;
-        return node;
-    }
-    static void RetNode(ChainNode<T>* node)   
-    {
-        node->link = spare;
-        spare = node;
-    }
-};
-template <class T>
-ChainNode<T>* Chain<T>::spare = 0;   
-class Polynomial   
-{
-    friend istream& operator>>(istream& is, Polynomial& x);          
-    friend ostream& operator<<(ostream& os, const Polynomial& x);    
-public:
-    Polynomial() {}                                    //建構子
-    Polynomial(const Polynomial& a);                   //複製建構子
-    const Polynomial& operator=(const Polynomial& a);  //指定運算
-    ~Polynomial();                                     //解構子
-    Polynomial operator+(const Polynomial& b) const;   //加法
-    Polynomial operator-(const Polynomial& b) const;   //減法
-    Polynomial operator*(const Polynomial& b) const;   //乘法
-    float Evaluate(float x) const;                     //代入x求值
-private:
-    Chain<Term> poly;   
-    void Attach(int c, int e)   
-    {
-        if (c != 0) poly.InsertBack(Term(c, e));   //係數是0的項不存
-    }
-    Polynomial Combine(const Polynomial& b, int sign) const;   //加法和減法共用的函式
-};
-Polynomial::Polynomial(const Polynomial& a) : poly(a.poly) {}   //直接呼叫Chain的複製建構子
-const Polynomial& Polynomial::operator=(const Polynomial& a)
-{
-    if (this != &a) poly = a.poly;   
-    return *this;                    
-}
-Polynomial::~Polynomial()
-{
-    poly.Clear();   //把所有節點還給可用空間串列
-}
-istream& operator>>(istream& is, Polynomial& x)   
-{
-    int n;       //共幾項
-    int c, e;    //c係數e指數
-    is >> n;
-    x.poly.Clear();         
-    for (int i = 0; i < n; i++) 
-    {
-        is >> c >> e;
-        x.Attach(c, e);       //一項一項接到串列後面
-    }
-    return is;
-}
-ostream& operator<<(ostream& os, const Polynomial& x)   
-{
-    Chain<Term>::iterator it = x.poly.Begin();   //從第一項開始
-    if (it == x.poly.End())
-    {   
-        os << "0";
-        return os;
-    }
-    bool isFirst = true;   
-    for (; it != x.poly.End(); ++it) {
-        int c = it->coef;   
-        int e = it->exp;    
-        if (isFirst)   
-        {
-            if (c < 0) os << "-";
-        }
-        else   //依正負印+或-
-        {
-            if (c < 0) os << " - ";
-            else       os << " + ";
-        }
-        int absC = (c < 0) ? -c : c;               
-        if (absC != 1 || e == 0) os << absC;       //係數是1又有x就不印1 只要印x就好)
-        if (e >= 1) os << "x";                     //指數0不印x
-        if (e > 1)  os << "^" << e;                
-        isFirst = false;
-    }
-    return os;
-}
-Polynomial Polynomial::Combine(const Polynomial& b, int sign) const   //sign=1是加 sign=-1是減
-{
-    Polynomial result;   //存答案
-    Chain<Term>::iterator pa = poly.Begin(), endA = poly.End();      //pa指向a目前比較的項
-    Chain<Term>::iterator pb = b.poly.Begin(), endB = b.poly.End();  //pb指向b目前比較的項
-    while (pa != endA && pb != endB)   //兩邊都還有項的時候
-    {
-        if (pa->exp == pb->exp)   
-        {
-            result.Attach(pa->coef + sign * pb->coef, pa->exp);
-            ++pa;
-            ++pb;
-        }
-        else if (pa->exp > pb->exp)   //a的指數比較大先放a的項
-        {
-            result.Attach(pa->coef, pa->exp);
-            ++pa;
-        }
-        else   //b的指數比較大先放b的項
-        {
-            result.Attach(sign * pb->coef, pb->exp);
-            ++pb;
-        }
-    }
-    for (; pa != endA; ++pa) result.Attach(pa->coef, pa->exp);            
-    for (; pb != endB; ++pb) result.Attach(sign * pb->coef, pb->exp);     
-    return result;
-}
-Polynomial Polynomial::operator+(const Polynomial& b) const
-{
-    return Combine(b, 1);    //加法
-}
-Polynomial Polynomial::operator-(const Polynomial& b) const
-{
-    return Combine(b, -1);   //減法
-}
-Polynomial Polynomial::operator*(const Polynomial& b) const
-{
-    Polynomial result;   //剛開始是0
-    for (Chain<Term>::iterator pa = poly.Begin(); pa != poly.End(); ++pa)   //a的每項
-    {
-        Polynomial temp;   // 暫存a的這一項然後乘以整個b
-        for (Chain<Term>::iterator pb = b.poly.Begin(); pb != b.poly.End(); ++pb)   //b的每項
-        {
-            temp.Attach(pa->coef * pb->coef, pa->exp + pb->exp);   //係數相乘 指數相加
-        }
-        result = result + temp;   //加進答案 
-    }
-    return result;
-}
-float Polynomial::Evaluate(float x) const 
-{
-    float sum = 0;   //sum是總和
-    for (Chain<Term>::iterator it = poly.Begin(); it != poly.End(); ++it)   //每一項
-    {
-        sum = sum + it->coef * pow(x, it->exp);   //係數乘x的指數次方然後加到總和
-    }
-    return sum;
-}
-int main()
-{
-    {   
-        Polynomial a, b;
-        cout << "輸入多項式A:";
-        cin >> a;
-        cout << "輸入多項式B:";
-        cin >> b;
-        cout << "\nA(x)=" << a << endl;
-        cout << "B(x)=" << b << endl;
-        cout << "A+B=" << (a + b) << endl;
-        cout << "A-B=" << (a - b) << endl;
-        cout << "A*B=" << (a * b) << endl;
-        Polynomial c(a);   //測試複製建構子
-        Polynomial d;
-        d = b;             //測試指定運算
-        cout << "\n複製A得到C(x)=" << c << endl;
-        cout << "指定B得到D(x)=" << d << endl;
-        float x;
-        cout << "\n輸入x值，計算A(x):";
-        cin >> x;
-        cout << "A(" << x << ") = " << a.Evaluate(x) << endl;
-    }
-    Chain<Term>::FreeAvailable();   
-    return 0;
-}
+Node* head;
+Node** headers;
+int rows;
+int cols;
+int terms;
 ```
 
-### 一些重點
+都是 `private`。
 
-- **有 `friend` 是因為**資料是私有的（`private`）。`ChainNode` 的 `data` 和 `link` 要讓 `Chain`、`ChainIterator` 讀，所以在 `ChainNode` 裡寫 `friend`；`Term` 的 `coef` 和 `exp` 要讓 `Polynomial` 和 `<<` 讀，所以在 `Term` 裡寫 `friend`。`<<` 不是 `Polynomial` 的成員函式，所以也要在 `Polynomial` 裡再寫一次 `friend`。
-- **`Chain` 只有標頭節點的時候就是空的。** 空串列不是指向 `NULL`，而是標頭節點的 `link` 指回自己。所以走訪時「結束的條件」是**走回標頭節點**（`it != End()`），不是 `it != 0`。
-- **`Polynomial` 的複製建構子很短，** 因為真正在管節點的是 `Chain`，已經在 `Chain` 裡寫好複製建構子和 `operator=`，`Polynomial` 只要呼叫它們就好，這樣不會變成兩個多項式共用同一串節點。
-- **template 的 static 變數要在 class 外面再寫一次：** `spare` 是 `static`，所有 `Chain<Term>` 共用同一條可用空間串列，初始值要在 class 外面寫 `ChainNode<T>* Chain<T>::spare = 0;`，沒寫的話編譯會過不了。
-- **`main` 裡多一層大括號：** 是為了讓 `a`、`b` 這些多項式先消失，最後再用 `FreeAvailable()` 把可用空間串列裡的節點真的 `delete` 掉，這樣才不會有記憶體洩漏。
-- **`operator>>`、`operator<<` 最後要 `return in` / `return out` 是因為**這樣才能連著寫：`cout << "a = " << a << endl;`。
+一般外部函式不能直接使用。
+
+但是 `operator>>` 和 `operator<<` 需要讀取或修改矩陣內部資料。
+
+所以使用：
+
+```cpp
+friend istream& operator>>(istream& in, SparseMatrix& m);
+friend ostream& operator<<(ostream& out, const SparseMatrix& m);
+```
+
+讓這兩個函式可以存取類別裡面的私有成員。
+
+### 2. 為什麼要使用 new 和 delete？
+
+因為這次使用動態鏈結串列。
+
+建立節點時：
+
+```cpp
+new Node();
+```
+
+節點會被建立在動態記憶體中。
+
+如果不用了，就需要：
+
+```cpp
+delete
+```
+
+釋放記憶體。
+
+不然可能造成記憶體洩漏。
+
+### 3. 為什麼不能把同一個節點刪除兩次？
+
+因為每個非零元素同時存在於：
+
+- 橫向串列
+- 縱向串列
+
+但它們指向的是同一個節點。
+
+所以 `clear()` 只需要沿著每一列的 `right` 刪除非零節點。
+
+如果又沿著 `down` 再刪一次，就可能造成錯誤。
+
+### 4. 為什麼要寫複製建構子？
+
+例如：
+
+```cpp
+SparseMatrix B = A;
+```
+
+如果只是直接複製指標，就會變成 A 和 B 指向同一批節點。
+
+當其中一個矩陣被刪除時，另一個矩陣的指標就可能出問題。
+
+所以需要複製建構子，重新建立一份節點。
+
+這樣 A 和 B 才是兩個獨立的矩陣。
+
+---
 
 ## 效能分析
 
-下面的 `n` 是第一個多項式的項數，`m` 是第二個多項式的項數。
+這次使用稀疏矩陣，主要目的是減少儲存大量 0 的空間。
+
+先定義：
+
+- `R`：矩陣列數。
+- `C`：矩陣行數。
+- `t`：非零元素數量。
+- `tA`：矩陣 A 的非零元素數量。
+- `tB`：矩陣 B 的非零元素數量。
+- `tR`：結果矩陣的非零元素數量。
 
 ### 時間複雜度
 
 | 功能 | 時間複雜度 | 原因 |
-|------|-----------|----------|
-| `InsertBack`接在最後面 | **O(1)** | 有記住最後一個節點 `tail`，直接接上去，不用從頭找 |
-| `GetNode`、`RetNode` | **O(1)** | 從可用空間串列拿一個，或放一個進去，都只動最前面 |
-| `Clear`清空 | **O(1)** | 整串節點一次接到可用空間串列，不用一個一個放 |
-| 複製建構子、`operator=` | O(n) | 每一項複製一次 |
-| 輸入 `>>` | O(k)，k 是輸入的項數 | 每輸入一項就接在最後面，接一次是 O(1) |
-| 輸出 `<<` | O(n) | 每一項印一次 |
-| 加法 `+`、減法 `-` | **O(n + m)** | `pa`、`pb` 各走一遍，不會走回頭路 |
-| 乘法 `*` | O(n × (n + m))，n = m 時是 **O(n²)** | A 每一項都要做一個暫時多項式 O(m)，再加進答案 O(答案長度 + m)，答案最多 n+m−1 項 |
-| `Evaluate`求值 | **O(n)** | 每一項算一次，把 `pow` 當成一步 |
+|---|---|---|
+| `initialize()` | O(max(R,C)) | 建立標頭節點 |
+| `getValue()` | O(C) | 最多走訪指定列的所有非零元素 |
+| `insert()` | O(R+C) | 要尋找橫向和縱向的插入位置 |
+| `clear()` | O(t+max(R,C)) | 刪除所有非零節點與標頭 |
+| `operator>>` | O(RC+t(R+C)) | 讀取所有位置，非零元素再插入 |
+| `operator<<` | O(RC) | 輸出完整矩陣，包括 0 |
+| `operator+` | O(tA+tB+tR(R+C)) | 合併兩個串列，結果透過 `insert()` 插入 |
+| `operator*` | 依非零元素分布而定 | 只處理非零元素的乘積，但需要查找與更新結果 |
+| `Transpose()` | O(t(R+C)+max(R,C)) | 每個非零元素交換位置後插入 |
+
+這裡的時間複雜度是依照目前程式的寫法分析，不是所有稀疏矩陣實作都一樣。
+
+### 為什麼 insert() 不是 O(1)？
+
+因為我們沒有直接知道節點應該插在哪裡。
+
+必須先找到：
+
+```cpp
+rowPrev
+```
+
+以及：
+
+```cpp
+colPrev
+```
+
+才能把新節點接上去。
+
+所以雖然真正修改指標只需要幾行，但前面尋找位置還是需要時間。
 
 ### 空間複雜度
 
 | 功能 | 空間複雜度 | 原因 |
-|------|-----------|----------|
-| 一個多項式 | O(n) | n 項就要 n 個節點 |
-| 加法、減法 | O(n + m) | 答案最多 n+m 項 |
-| 乘法 | O(n + m) | 答案最多 n+m−1 項，過程中的暫時多項式最多 m 項 |
-| `Evaluate` | O(1) | 只用一個變數 `s` 存總和 |
-| 可用空間串列 `spare` | 最多是用過的節點數 | 回收的節點先留著等下次用，程式結束前用 `FreeAvailable()` 真的刪掉 |
+|---|---|---|
+| 一個稀疏矩陣 | O(t+max(R,C)) | 只儲存非零元素與標頭節點 |
+| 加法 | O(tR+max(R,C)) | 建立結果矩陣 |
+| 乘法 | O(tR+max(R,C)) | 建立結果矩陣 |
+| 轉置 | O(t+max(R,C)) | 建立交換列、行後的新矩陣 |
+| `getValue()` | O(1) | 只使用少量指標 |
+| `insert()` | O(1) 額外空間 | 每次最多建立一個節點 |
 
-這次 `+`、`-`、`*` 的參數都是 `const Polynomial&`傳參考
+### 和一般二維陣列比較
+
+假設有一個：
+
+```text
+100 × 100
+```
+
+的矩陣。
+
+總共有：
+
+```text
+10000
+```
+
+個位置。
+
+如果只有 20 個數字不是 0。
+
+一般二維陣列仍然需要儲存：
+
+```text
+10000 個數字
+```
+
+但稀疏矩陣只需要建立：
+
+```text
+20 個非零資料節點
+```
+
+以及：
+
+```text
+100 個 Header Node
+```
+
+不過每個節點還需要額外儲存座標和指標，所以不能直接說記憶體只剩原本的 20/10000。
+
+真正節省多少空間，還是要看節點的大小。
+
+---
 
 ## 測試與驗證
 
 ### 測試案例
 
-| 測試 | 輸入 a | 輸入 b | a + b | a − b | a × b |
-|------|--------|--------|-------|-------|-------|
-| 1 題目格式 | `3x¹⁴+2x⁸+1` | `8x¹⁴−3x¹⁰+10x⁶` | `11x^14 - 3x^10 + 2x^8 + 10x^6 + 1` | `-5x^14 + 3x^10 + 2x^8 - 10x^6 + 1` | `24x^28 - 9x^24 + 16x^22 + 30x^20 - 6x^18 + 28x^14 - 3x^10 + 10x^6` |
-| 2 一般情況 | `3x²+2x` | `x+5` | `3x^2 + 3x + 5` | `3x^2 + x - 5` | `3x^3 + 17x^2 + 10x` |
-| 3 完全相消 | `3x²+2x` | `−3x²−2x` | `0` | `6x^2 + 4x` | `-9x^4 - 12x^3 - 4x^2` |
-| 4 其中一個是 0（0 項） | `0` | `x+5` | `x + 5` | `-x - 5` | `0` |
-| 5 兩數和差 | `x+1` | `x−1` | `2x` | `2` | `x^2 - 1` |
-| 6 係數 1、−1和常數 | `x³−x+4` | `1` | `x^3 - x + 5` | `x^3 - x + 3` | `x^3 - x + 4` |
-| 7 五項乘一項 | `x⁴+x³+x²+x+1` | `x` | `x^4 + x^3 + x^2 + 2x + 1` | `x^4 + x^3 + x^2 + 1` | `x^5 + x^4 + x^3 + x^2 + x` |
+| 測試 | 矩陣 A | 矩陣 B | 預期結果 |
+|---|---|---|---|
+| 1 基本加法 | 2×2 | 2×2 | 正常相加 |
+| 2 基本乘法 | 2×2 | 2×2 | 正常相乘 |
+| 3 非正方形矩陣 | 2×3 | 3×2 | 可以相乘 |
+| 4 全部都是 0 | 2×2 | 2×2 | 結果仍然是 0 |
+| 5 加法相消 | 2×2 | 2×2 | 非零節點數量變成 0 |
+| 6 不同大小 | 2×3 | 3×2 | 加法顯示錯誤 |
+| 7 轉置 | 2×3 | 不影響 | 轉置成 3×2 |
 
-- 測試 3 是為了確認相加變成0的項不會留在串列裡，結果印出 `0`，沒有多餘的 `0x^2`。
-- 測試 4 是為了確認空的多項式也能正常加減乘。
-- 測試 5 的 `x^2 - 1`，中間的 `x` 有消掉，代表同指數合併是對的。
-- 測試 6 是為了確認輸出時，係數1不會印成 `1x`，負的係數會印成 ` - ` 而不是 `+ -`。
+### 測試一：基本加法、乘法與轉置
 
-### 測試
-
-編譯與執行：
-
-```shell
-$ g++ -std=c++17 -o poly polynomial.cpp
-$ ./poly
-```
-
-輸入：
+輸入矩陣 A：
 
 ```text
-3 3 14 2 8 1 0
-3 8 14 -3 10 10 6
+2 2
+1 0
+0 2
 ```
 
-輸出：
+輸入矩陣 B：
 
 ```text
-a = 3x^14 + 2x^8 + 1
-b = 8x^14 - 3x^10 + 10x^6
-a + b = 11x^14 - 3x^10 + 2x^8 + 10x^6 + 1
-a - b = -5x^14 + 3x^10 + 2x^8 - 10x^6 + 1
-a * b = 24x^28 - 9x^24 + 16x^22 + 30x^20 - 6x^18 + 28x^14 - 3x^10 + 10x^6
-c = 3x^14 + 2x^8 + 1
-d = 8x^14 - 3x^10 + 10x^6
-a(2) = 49665
+2 2
+3 4
+0 5
 ```
 
-### 手算驗證
+選擇 `3`，預期加法：
 
-- 求值：`3×2¹⁴ + 2×2⁸ + 1 = 3×16384 + 2×256 + 1 = 49152 + 512 + 1 = 49665`，跟程式一樣。
-- 加法：`x¹⁴`是3+8=11，`x¹⁰` 只有b有，是−3，`x⁸` 只有a有，是2，`x⁶` 只有b有，是10，最後的常數是 1。
-- **有一個很好用的檢查方法是把x=1代進去。** 因為1的幾次方都是1，所以所有係數加起來就是x=1的答案。
-  - a(1) = 3+2+1 = 6，b(1) = 8−3+10 = 15
-  - 加法：11−3+2+10+1 = 21 = 6+15 
-  - 減法：−5+3+2−10+1 = −9 = 6−15 
-  - 乘法：24−9+16+30−6+28−3+10 = 90 = 6×15 
-- 乘法的頭尾，最前面是 `3x¹⁴ × 8x¹⁴ = 24x²⁸`，最後面是 `1 × 10x⁶ = 10x⁶`，也都對。
+```text
+A + B:
+Rows: 2
+Columns: 2
+Nonzero terms: 3
+4 4
+0 7
+```
 
-### 小結論
+選擇 `4`，預期乘法：
 
-- 加、減、乘的結果跟手算一致，連x=1的檢查也全部通過。
-- 係數變0的項不會被存起來，空的多項式會印成 `0`。
-- 輸出的格式有把 `1x`、`+ -` 這種怪怪的處理掉了。
+```text
+A * B:
+Rows: 2
+Columns: 2
+Nonzero terms: 3
+3 4
+0 10
+```
+
+選擇 `5`，預期 A 的轉置：
+
+```text
+Transpose of A:
+Rows: 2
+Columns: 2
+Nonzero terms: 2
+1 0
+0 2
+```
+
+### 測試二：非正方形矩陣
+
+矩陣 A：
+
+```text
+2 3
+1 0 2
+0 3 0
+```
+
+矩陣 B：
+
+```text
+3 2
+4 0
+0 5
+6 0
+```
+
+預期乘法：
+
+```text
+16 0
+0 15
+```
+
+因為：
+
+```text
+1×4 + 0×0 + 2×6 = 16
+0×0 + 3×5 + 0×0 = 15
+```
+
+這組測試可以確認程式不只能處理正方形矩陣。
+
+### 測試三：全部都是 0
+
+矩陣 A：
+
+```text
+2 2
+0 0
+0 0
+```
+
+矩陣 B：
+
+```text
+2 2
+0 0
+0 0
+```
+
+預期加法與乘法都是：
+
+```text
+0 0
+0 0
+```
+
+而且：
+
+```text
+Nonzero terms: 0
+```
+
+這組測試主要是確認沒有非零元素時，環狀串列仍然能正常運作。
+
+### 測試四：相加後變成 0
+
+矩陣 A：
+
+```text
+2 2
+5 0
+0 3
+```
+
+矩陣 B：
+
+```text
+2 2
+-5 0
+0 -3
+```
+
+預期加法：
+
+```text
+0 0
+0 0
+```
+
+而且：
+
+```text
+Nonzero terms: 0
+```
+
+因為：
+
+```text
+5 + (-5) = 0
+3 + (-3) = 0
+```
+
+結果為 0 的位置不應該建立節點。
+
+---
+
+## 手算驗證
+
+假設：
+
+```text
+A:
+1 0
+0 2
+
+B:
+3 4
+0 5
+```
+
+### 加法
+
+```text
+1+3 = 4
+0+4 = 4
+0+0 = 0
+2+5 = 7
+```
+
+結果：
+
+```text
+4 4
+0 7
+```
+
+### 乘法
+
+```text
+左上：1×3 + 0×0 = 3
+右上：1×4 + 0×5 = 4
+左下：0×3 + 2×0 = 0
+右下：0×4 + 2×5 = 10
+```
+
+結果：
+
+```text
+3 4
+0 10
+```
+
+### 轉置
+
+```text
+原本：
+1 0
+0 2
+
+轉置：
+1 0
+0 2
+```
+
+因為這個矩陣剛好是對角矩陣，所以轉置後不會改變。
+
+---
 
 ## 效能量測
 
-### 怎麼量
+### 怎麼量？
 
-用 `<chrono>` 計時，每次做兩個n項的多項式（`1 + x + x² + ... + x^(n-1)`），因為 `+`、`-`、`Evaluate` 太快了，一次量不準，所以我每種都重複做200次再取平均，這樣重複量 5 輪，最後再平均一次`*` 比較慢，每輪做一次。
+這次可以使用不同大小的矩陣來測試，例如：
 
-把 `main` 換成下面這段就可以量，然後記得最上面加 `#include <chrono>`、`#include <sstream>`、`#include <cstdio>`：
-
-```cpp
-#include <chrono>
-#include <sstream>
-#include <cstdio>
-
-Polynomial make(int n)   
-{
-    ostringstream s;
-    s << n;
-    for (int i = n - 1; i >= 0; i--) s << " 1 " << i;
-    istringstream in(s.str());
-    Polynomial p;
-    in >> p;
-    return p;
-}
-
-int main()
-{
-    using namespace std::chrono;
-    int sizes[] = {100, 200, 400, 800, 1600};
-    for (int n : sizes)
-    {
-        Polynomial a = make(n), b = make(n);
-        const int R = 5;
-        double tadd = 0, tsub = 0, tmul = 0, teval = 0;
-        volatile float sink = 0;
-        for (int r = 0; r < R; r++)
-        {
-            auto t0 = steady_clock::now();
-            for (int k = 0; k < 200; k++) { Polynomial c = a + b; }
-            tadd += duration<double, milli>(steady_clock::now() - t0).count() / 200;
-
-            t0 = steady_clock::now();
-            for (int k = 0; k < 200; k++) { Polynomial c = a - b; }
-            tsub += duration<double, milli>(steady_clock::now() - t0).count() / 200;
-
-            t0 = steady_clock::now();
-            Polynomial d = a * b;
-            tmul += duration<double, milli>(steady_clock::now() - t0).count();
-
-            t0 = steady_clock::now();
-            for (int k = 0; k < 200; k++) { sink = a.Evaluate(1.0001f); }
-            teval += duration<double, milli>(steady_clock::now() - t0).count() / 200;
-        }
-        printf("n=%d Add=%.4f Sub=%.4f Mult=%.3f Eval=%.5f\n",
-               n, tadd / R, tsub / R, tmul / R, teval / R);
-    }
-    Chain<Term>::FreeAvailable();
-}
+```text
+10 × 10
+50 × 50
+100 × 100
+200 × 200
 ```
 
-### 量測結果
+每一種矩陣都可以測試：
 
-（編譯方式：`g++ -std=c++17 -O0`，單位是毫秒 ms）
+1. 建立矩陣。
+2. 矩陣加法。
+3. 矩陣乘法。
+4. 矩陣轉置。
 
-| n（項數） | Add | Sub | Mult | Eval |
-|-----------|-----|-----|------|------|
-| 100 | 0.0027 | 0.0022 | 0.836 | 0.00267 |
-| 200 | 0.0047 | 0.0049 | 2.916 | 0.00495 |
-| 400 | 0.0098 | 0.0080 | 11.815 | 0.01009 |
-| 800 | 0.0203 | 0.0168 | 46.074 | 0.01888 |
-| 1600 | 0.0405 | 0.0335 | 199.764 | 0.04696 |
+因為稀疏矩陣的效率會受到非零元素數量影響，所以除了矩陣大小，也需要控制非零元素的比例。
 
-### 結果怎麼看
+例如：
 
-n 每變成 2 倍，時間會變幾倍？
+- 非零元素占 5%。
+- 非零元素占 20%。
+- 非零元素占 50%。
 
-| n 變化 | Add 變幾倍 | Sub 變幾倍 | Mult 變幾倍 | Eval 變幾倍 |
-|--------|-----------|-----------|------------|------------|
-| 100 → 200 | 約 1.7 倍 | 約 2.2 倍 | 約 3.5 倍 | 約 1.9 倍 |
-| 200 → 400 | 約 2.1 倍 | 約 1.6 倍 | 約 4.1 倍 | 約 2.0 倍 |
-| 400 → 800 | 約 2.1 倍 | 約 2.1 倍 | 約 3.9 倍 | 約 1.9 倍 |
-| 800 → 1600 | 約 2.0 倍 | 約 2.0 倍 | 約 4.3 倍 | 約 2.5 倍 |
+這樣才能比較不同稀疏程度的效能。
 
-- **Add、Sub、Eval**：n 變 2 倍，時間大約變 2 倍 → 符合 **O(n)**（n = m 時，O(n + m) 就是 O(n)）。
-- **Mult**：n 變 2 倍，時間大約變 4 倍 → 符合 **O(n²)**。
+目前程式沒有加入計時功能，因此這裡先不填寫實際毫秒數。
 
-量測結果跟前面算出來的時間複雜度一致。數字會有一點上下跳動，是因為這些操作都很快，電腦一點小誤差就看得出來。
+等真正測量後，再把結果放進報告會比較準確。
+
+---
 
 ## 申論及開發報告
 
 ### 這次學到什麼
 
-1. **同樣的功能，換一種資料結構，速度差很多。** 上次用陣列，每丟一項都要從頭找同指數，`Mult` 是 O(n³)。這次改成「排好序的鏈結串列」，用兩個迭代器一起走就能合併，`Mult` 變成 O(n²)，量測的時間也真的差了幾十倍。
-2. **標頭節點和環狀很好用。** 有了標頭節點，空的串列也有一個節點可以指，不用特別去判斷「是不是第一個節點」。而且走訪的結束條件很統一，就是「走回標頭節點」。
-3. **可用空間串列是在省時間。** 節點不用的時候不 `delete`，先接到可用空間串列，要用再拿。我又多記了 `tail`，所以 `Clear()` 可以把整串節點一次接過去，只要 O(1)。
-4. **template 有一些小規定。** 像 `static` 變數 `spare` 要在 class 外面再寫一次 `ChainNode<T>* Chain<T>::spare = 0;`，還有 `friend` 要搭配「前置宣告」，不然編譯器會不知道 `Polynomial`、`Chain` 是什麼。
-5. **把大問題拆成小函式。** 跟上次的 `NewTerm` 一樣，這次把「接一項」交給 `Attach`、「加減共用」交給 `Combine`，其他函式就變得很短。
-
-### 遇到的困難
-
-- `template`、`friend`、前置宣告全部混在一起，後來把它們想成誰需要用誰的資料，就比較好懂。
-- 環狀串列最容易搞錯的地方是結束條件，普通的鏈結串列是走到 `NULL` 就停，但環狀串列的最後一個節點是指回標頭節點，如果還用 `!= 0` 來判斷，程式會停不了。
-- 乘法的 `ans = ans + temp` 看起來很簡單，但其實每次都會把答案複製一遍，這也是它變成 O(n²) 的原因之一。
-- 加減法是靠兩邊都由大到小排好才能合併，所以輸入的時候指數順序一定要對，不然答案就會有問題。
-
-### 還可以更好的地方
-
-1. **輸入時自動排序。** 現在 `operator>>` 假設使用者照指數由大到小輸入。可以把 `Attach` 改成找到對的位置再插進去，這樣亂序輸入也不會錯。
-2. **乘法可以更快。** 現在每乘完一項就要複製一次答案，如果改成直接合併，不要複製，或是用分成兩半各自乘再相加的方法，速度還能再提升。
-3. **求值可以不用 `pow`。** 可以從高次項往下，用前一項的值再乘x的方式，每一項少算一次次方。
-4. **係數改成 `float` 或 `double`。** 現在係數只能是整數，如果要像上次一樣支援 `2.5x²`，要把 `Term` 的 `coef` 改掉。
-5. **可用空間串列現在是全部共用的 `static`。** 小程式沒問題，但如果有很多執行緒同時用，就會有問題，要再加保護才可。
-
-### 最後的總結
-
-從第一份作業寫到現在也三份了，資料結構作業難就難在你不僅要寫程式，啊程式通常也難，還要硬搞出報告，每次寫作業都很燒腦，但確實有成長，不可否認。
-
+1. **原來矩陣不一定要使用二維陣列。** 以前想到矩陣，就會直接想到 `int matrix[10][10]`。但這次才知道，如果矩陣裡面有很多 0，其
