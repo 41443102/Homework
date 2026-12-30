@@ -6,11 +6,9 @@
 
 ## 解題說明
 
-這次的作業要我們做一個 `SparseMatrix` 類別，也就是稀疏矩陣，並且使用含有標頭節點的環狀鏈結串列來儲存資料。
+這次作業要實作一個 `SparseMatrix` 類別，並使用含標頭節點的環狀鏈結串列來儲存稀疏矩陣。
 
-一開始看到稀疏矩陣，其實不知道跟一般矩陣有什麼差別，後來才知道，原來稀疏矩陣就是裡面有很多 0 的矩陣。
-
-例如：
+稀疏矩陣就是大部分元素都是 0 的矩陣，例如：
 
 ```text
 0 0 5
@@ -18,668 +16,619 @@
 3 0 7
 ```
 
-這個矩陣總共有 9 個位置，但是只有 3 個數字不是 0。
-
-如果使用一般的二維陣列，就要把全部 9 個數字都存起來，連 0 也要存。
-
-但稀疏矩陣的想法是：
-
-**既然大部分都是 0，那就只存不是 0 的數字就好了。**
-
-所以剛剛的矩陣只需要記錄：
+一般二維陣列會儲存全部 9 個位置，但稀疏矩陣只需要記錄 3 個非零元素：
 
 ```text
-row  col  value
-0    2     5
-2    0     3
-2    2     7
+(row, col, value)
+(0, 2, 5)
+(2, 0, 3)
+(2, 2, 7)
 ```
 
-這樣就不用浪費空間儲存一堆 0。
-
-不過這次不能直接使用一般陣列儲存矩陣，而是要使用環狀鏈結串列（Circular Linked List）。
-
-而且每個非零元素都要有兩個方向的連結：
-
-- `right`：連接同一列的下一個非零元素。
-- `down`：連接同一行的下一個非零元素。
-
-這樣就可以從橫向或縱向走訪矩陣。
+這次使用 `right` 和 `down` 兩個指標，分別連接同一列和同一行的非零元素，並透過 Header Node 形成環狀鏈結串列。
 
 ### 題目要求的功能
 
-| 代號 | 功能 | 函式 |
-|---|---|---|
-| (a) | 輸入矩陣 | `operator>>` |
-| (b) | 輸出矩陣 | `operator<<` |
-| (c) | 矩陣加法 | `operator+` |
-| (d) | 矩陣乘法 | `operator*` |
-| (e) | 建構子 | `SparseMatrix()` |
-| (f) | 解構子 | `~SparseMatrix()` |
-| (g) | 矩陣轉置 | `Transpose()` |
+| 功能 | 函式 |
+|---|---|
+| 輸入矩陣 | `operator>>` |
+| 輸出矩陣 | `operator<<` |
+| 矩陣加法 | `operator+` |
+| 矩陣乘法 | `operator*` |
+| 建構子 | `SparseMatrix()` |
+| 解構子 | `~SparseMatrix()` |
+| 矩陣轉置 | `Transpose()` |
 
-另外，因為程式有使用 `new` 建立節點，所以我還加入：
-
-1. 複製建構子 `SparseMatrix(const SparseMatrix& other)`
-2. 指定運算子 `operator=`
-3. `initialize()` 建立矩陣
-4. `clear()` 清除矩陣
-5. `insert()` 插入非零元素
-6. `getValue()` 取得指定位置的數值
-
-最後再加入選單，讓使用者可以選擇要進行哪一種運算。
+另外也實作複製建構子、指定運算子，以及選單功能，方便測試。
 
 ---
 
 ## 我的想法 How to do?
 
-### ① 先想辦法只儲存不是 0 的數字
+### ① 使用 Node 儲存非零元素
 
-一般矩陣會把所有數字都存起來。
+每個節點需要記錄位置、數值和指標。
+
+```cpp
+struct Node {
+    int row, col, value;
+    Node* right;
+    Node* down;
+    Node* next;
+};
+```
+
+- `row`：列座標。
+- `col`：行座標。
+- `value`：非零數值。
+- `right`：同一列的下一個節點。
+- `down`：同一行的下一個節點。
+- `next`：連接 Header Node。
+
+這次額外使用 `next` 連接標頭節點，避免和 `right` 的用途衝突。
+
+### ② 使用環狀鏈結串列
+
+每一列和每一行都有 Header Node。
+
+當串列沒有資料時，標頭節點會指向自己。
 
 例如：
 
 ```text
-0 5 0
-0 0 0
-3 0 7
+Header0 -> A -> B -> Header0
 ```
 
-如果用二維陣列：
+當指標走回 Header Node，就代表這一列已經走完。
 
-```cpp
-int matrix[3][3];
-```
+### ③ 插入非零元素
 
-就需要儲存 9 個整數。
+`insert()` 是這次最重要的函式。
 
-但其實只有 5、3、7 是有用的資料。
-
-所以我決定讓每個節點只記錄三個東西：
-
-```cpp
-int row;
-int col;
-int value;
-```
-
-例如：
-
-```cpp
-Node(2, 0, 3)
-```
-
-代表：
-
-```text
-第 2 列
-第 0 行
-數值是 3
-```
-
-也就是：
-
-```cpp
-matrix[2][0] = 3;
-```
-
-這樣就可以只建立有數字的節點。
-
-### ② 使用鏈結串列連接每個非零元素
-
-這次和上次多項式作業不太一樣。
-
-上次一個節點只需要：
-
-```cpp
-Node* link;
-```
-
-因為多項式只要照順序連接每一項就好了。
-
-但是這次矩陣有列和行，所以需要：
-
-```cpp
-Node* right;
-Node* down;
-```
-
-`right` 負責連接同一列。
-
-`down` 負責連接同一行。
-
-例如：
-
-```text
-0 5 0
-3 0 7
-```
-
-橫向連接可以想成：
-
-```text
-第 0 列：
-Header0 -> 5 -> Header0
-
-第 1 列：
-Header1 -> 3 -> 7 -> Header1
-```
-
-因為是環狀鏈結串列，所以最後一個節點不是指向 `NULL`，而是指回標頭節點。
-
-這樣走回標頭節點，就代表這一列已經走完了。
-
-縱向也是相同的概念，只是改用 `down`。
-
-### ③ 使用 Header Node 管理矩陣
-
-這次每一列和每一行都需要標頭節點。
-
-例如一個 `2 × 3` 的矩陣。
-
-代表：
-
-- 2 列
-- 3 行
-
-所以需要：
-
-```cpp
-max(2, 3) = 3
-```
-
-個 Header Node。
-
-程式使用：
-
-```cpp
-int count = max(rows, cols);
-```
-
-計算需要多少個標頭節點。
-
-再用：
-
-```cpp
-headers = new Node*[count];
-```
-
-建立一個存放節點指標的動態陣列。
-
-這裡的 `Node**` 一開始真的有點難懂。
-
-後來我把它想成：
-
-**一個可以放很多個 Node 指標的陣列。**
-
-例如：
-
-```cpp
-headers[0]
-headers[1]
-headers[2]
-```
-
-每個位置都可以指向一個 Header Node。
-
-另外，我使用：
-
-```cpp
-Node* next;
-```
-
-把 Header Node 連接成環狀串列。
-
-所以這次一個節點有三種指標：
-
-| 指標 | 功能 |
-|---|---|
-| `right` | 連接同一列的非零元素 |
-| `down` | 連接同一行的非零元素 |
-| `next` | 連接 Header Node |
-
-這樣三種連結就不會互相影響。
-
-不過這是我為了讓程式比較容易理解而增加的設計，和題目原本使用的節點結構有一點不同。
-
-### ④ 插入節點是整份作業最重要的部分
-
-我覺得這次最難的地方就是 `insert()`。
-
-因為插入一個數字，不是只要放進去就好了。
-
-還必須同時更新：
-
-1. 橫向鏈結串列。
-2. 縱向鏈結串列。
-
-例如：
-
-```cpp
-insert(1, 2, 7);
-```
-
-代表要把 7 放到第 1 列、第 2 行。
-
-程式會先找到這一列應該插入的位置：
-
-```cpp
-Node* rowPrev = headers[r];
-```
-
-再使用：
-
-```cpp
-while (rowPrev->right != headers[r] &&
-       rowPrev->right->col < c)
-```
-
-尋找正確位置。
-
-找到後建立節點：
-
-```cpp
-Node* newNode = new Node(r, c, value);
-```
-
-接著更新橫向連結：
+插入新節點時，需要同時更新橫向和縱向串列。
 
 ```cpp
 newNode->right = rowPrev->right;
 rowPrev->right = newNode;
-```
 
-這兩行可以想成：
-
-原本：
-
-```text
-A -> B
-```
-
-現在要插入 N：
-
-```text
-A -> N -> B
-```
-
-第一行先讓 N 指向 B。
-
-第二行再讓 A 指向 N。
-
-縱向也是一樣：
-
-```cpp
 newNode->down = colPrev->down;
 colPrev->down = newNode;
 ```
 
-這樣一個節點就同時接到兩條鏈結串列。
+前兩行處理橫向，後兩行處理縱向。
 
-**這次我覺得最重要的觀念，就是一個節點可以同時被不同方向的指標連接。**
+如果插入的位置已經有數字，就更新原本的節點；如果新數值是 0，就不需要儲存。
 
-### ⑤ 矩陣加法使用兩個指標一起走
+### ④ 矩陣加法
 
-假設：
+加法需要兩個矩陣大小相同。
 
-矩陣 A：
+因為每一列的節點已經按照行座標排列，所以可以使用兩個指標一起走訪。
 
-```text
-1 0
-0 2
-```
+- A 的行座標比較小，先放 A。
+- B 的行座標比較小，先放 B。
+- 位置相同，就將數值相加。
 
-矩陣 B：
+如果相加後等於 0，就不建立節點。
 
-```text
-3 4
-0 5
-```
+### ⑤ 矩陣乘法
 
-加起來：
+矩陣乘法不是相同位置直接相乘，而是 A 的一整列乘上 B 的一整行。
 
-```text
-4 4
-0 7
-```
-
-這次因為每一列的節點已經按照行座標排列，所以不用把所有位置都拿出來計算。
-
-可以使用兩個指標：
-
-```cpp
-Node* a = headers[i]->right;
-Node* bb = b.headers[i]->right;
-```
-
-分別指向 A 和 B 目前這一列的非零元素。
-
-接著比較它們的位置。
-
-有三種情況：
-
-1. A 的行座標比較小，就先放 A 的數字。
-2. B 的行座標比較小，就先放 B 的數字。
-3. 兩個行座標相同，就把數值相加。
-
-例如：
-
-```text
-A: (0,1,5)
-B: (0,1,3)
-```
-
-因為位置一樣，所以：
-
-```text
-5 + 3 = 8
-```
-
-最後放入：
-
-```cpp
-result.insert(0, 1, 8);
-```
-
-如果相加後變成 0，就不建立節點。
-
-這樣才能保持稀疏矩陣只儲存非零元素的特性。
-
-### ⑥ 矩陣乘法和一般乘法不一樣
-
-這次矩陣乘法是我比較容易搞混的地方。
-
-一開始會以為矩陣乘法就是兩個矩陣相同位置直接相乘。
-
-但其實不是。
-
-矩陣乘法是：
-
-**A 的一整列乘上 B 的一整行，再把結果加起來。**
-
-例如：
-
-```text
-A:
-1 0
-0 2
-
-B:
-3 4
-0 5
-```
-
-計算：
-
-```text
-左上：1×3 + 0×0 = 3
-右上：1×4 + 0×5 = 4
-左下：0×3 + 2×0 = 0
-右下：0×4 + 2×5 = 10
-```
-
-所以：
-
-```text
-A × B:
-3 4
-0 10
-```
-
-程式裡面：
-
-```cpp
-int k = a->col;
-```
-
-取得 A 目前非零元素的行座標。
-
-接著：
-
-```cpp
-Node* bb = b.headers[k]->right;
-```
-
-找到 B 的第 `k` 列。
-
-因為矩陣乘法的規則是：
+公式：
 
 ```text
 C[i][j] = A[i][k] × B[k][j] 的總和
 ```
 
-所以 A 的行座標 `k`，要對應 B 的列座標 `k`。
+程式會找出 A 的非零元素，再尋找 B 對應的列，將乘積累加到結果矩陣。
 
-接著：
+### ⑥ 矩陣轉置
 
-```cpp
-int oldValue = result.getValue(i, j);
-```
-
-取得目前已經累積的數字。
-
-再計算：
-
-```cpp
-int newValue = oldValue + a->value * bb->value;
-```
-
-最後：
-
-```cpp
-result.insert(i, j, newValue);
-```
-
-更新結果矩陣。
-
-這樣就可以完成乘法。
-
-### ⑦ 矩陣轉置就是把列和行交換
-
-轉置相對比較容易理解。
+轉置就是交換列和行。
 
 例如：
 
-原本：
-
 ```text
+原本：
 1 2 3
 4 5 6
-```
 
-轉置後：
-
-```text
+轉置：
 1 4
 2 5
 3 6
 ```
 
-原本是 `2 × 3`，轉置後變成 `3 × 2`。
-
-所以程式先建立：
+程式只需要交換座標：
 
 ```cpp
-SparseMatrix result(cols, rows);
+result.insert(current->col, current->row, current->value);
 ```
 
-再把原本的 `row` 和 `col` 交換：
+### ⑦ 加入選單
 
-```cpp
-result.insert(current->col,
-              current->row,
-              current->value);
-```
-
-例如：
-
-```text
-(0,2,7)
-```
-
-轉置後：
-
-```text
-(2,0,7)
-```
-
-數字不變，只有位置交換。
-
-### ⑧ 加入選單讓程式比較方便測試
-
-原本的程式輸入 A 和 B 後，就會直接把所有結果印出來。
-
-後來我想改成：
-
-**先輸入兩個矩陣，再讓使用者選擇想看的功能。**
-
-所以加入：
-
-```cpp
-do {
-    // Display menu
-} while (choice != 7);
-```
-
-以及：
-
-```cpp
-switch (choice)
-```
-
-讓使用者可以選擇：
+為了方便測試，我把程式改成先輸入 A 和 B，再選擇功能。
 
 | 選項 | 功能 |
 |---|---|
-| 1 | 顯示矩陣 A |
-| 2 | 顯示矩陣 B |
+| 1 | 顯示 A |
+| 2 | 顯示 B |
 | 3 | A + B |
 | 4 | A × B |
 | 5 | A 的轉置 |
 | 6 | B 的轉置 |
-| 7 | 結束程式 |
+| 7 | 結束 |
 
-這樣只要輸入一次 A 和 B，就可以一直測試不同功能。
-
-不用每次想看加法或乘法，都重新執行程式。
+這樣不用每次計算完就重新執行程式。
 
 ---
 
 ## 程式實作
 
-### 程式碼
+### 完整程式碼
 
-這次程式主要分成：
+```cpp
+#include <iostream>
+#include <algorithm>
+using namespace std;
 
-1. `Node`：儲存非零元素。
-2. `initialize()`：建立矩陣和 Header Node。
-3. `clear()`：釋放記憶體。
-4. `insert()`：插入或更新非零元素。
-5. `getValue()`：取得指定位置的數值。
-6. `operator>>`：輸入矩陣。
-7. `operator<<`：輸出矩陣。
-8. `operator+`：矩陣加法。
-9. `operator*`：矩陣乘法。
-10. `Transpose()`：矩陣轉置。
-11. `main()`：選單功能。
+class SparseMatrix {
+private:
+    struct Node {
+        int row, col, value;
+        Node* right;
+        Node* down;
+        Node* next;
 
-完整程式碼放在 `SparseMatrix.cpp`。
+        Node(int r = 0, int c = 0, int v = 0)
+            : row(r), col(c), value(v) {
+            right = down = next = this;
+        }
+    };
+
+    Node* head;
+    Node** headers;
+    int rows, cols, terms;
+
+    // Initialize matrix
+    void initialize(int r, int c) {
+        rows = r;
+        cols = c;
+        terms = 0;
+
+        head = new Node(rows, cols, 0);
+
+        int count = max(rows, cols);
+        headers = new Node*[count];
+
+        for (int i = 0; i*< count; i++) {
+            header*[i] = new Node();
+        }
+
+*       Node* previous = head;
+
+        for (int i = 0; i < count; i++) {
+            previous->next = headers[i];
+            previous = headers[i];
+        }
+
+        previous->next = head;
+    }
+
+    // Delete all nodes
+    void clear() {
+        if (head == nullptr) return;
+
+        for (int i = 0; i < rows; i++) {
+            Node* current = headers[i]->right;
+
+            while (current != headers[i]) {
+                Node* temp = current;
+                current = current->right;
+                delete temp;
+            }
+        }
+
+        int count = max(rows, cols);
+
+        for (int i = 0; i < count; i++) {
+            delete headers[i];
+        }
+
+        delete[] headers;
+        delete head;
+
+        head = nullptr;
+        headers = nullptr;
+        rows = cols = terms = 0;
+    }
+
+    // Insert or update element
+    void insert(int r, int c, int value) {
+        if (r < 0 || r >= rows || c < 0 || c >= cols) {
+            cout << "Invalid position!" << endl;
+            return;
+        }
+
+        Node* rowPrev = headers[r];
+
+        while (rowPrev->right != headers[r] &&
+               rowPrev->right->col < c) {
+            rowPrev = rowPrev->right;
+        }
+
+        Node* existing = rowPrev->right;
+
+        if (existing != headers[r] && existing->col == c) {
+            if (value != 0) {
+                existing->value = value;
+            }
+            else {
+                Node* colPrev = headers[c];
+
+                while (colPrev->down != existing) {
+                    colPrev = colPrev->down;
+                }
+
+                rowPrev->right = existing->right;
+                colPrev->down = existing->down;
+
+                delete existing;
+                terms--;
+            }
+            return;
+        }
+
+        if (value == 0) return;
+
+        Node* colPrev = headers[c];
+
+        while (colPrev->down != headers[c] &&
+               colPrev->down->row < r) {
+            colPrev = colPrev->down;
+        }
+
+        Node* node = new Node(r, c, value);
+
+        node->right = rowPrev->right;
+        rowPrev->right = node;
+
+        node->down = colPrev->down;
+        colPrev->down = node;
+
+        terms++;
+    }
+
+    // Get matrix value
+    int getValue(int r, int c) const {
+        Node* current = headers[r]->right;
+
+        while (current != headers[r] &&
+               current->col < c) {
+            current = current->right;
+        }
+
+        if (current != headers[r] && current->col == c) {
+            return current->value;
+        }
+
+        return 0;
+    }
+
+public:
+    // Default constructor
+    SparseMatrix() : head(nullptr), headers(nullptr) {
+        initialize(0, 0);
+    }
+
+    // Constructor
+    SparseMatrix(int r, int c) : head(nullptr), headers(nullptr) {
+        initialize(r, c);
+    }
+
+    // Copy constructor
+    SparseMatrix(const SparseMatrix& other)
+        : head(nullptr), headers(nullptr) {
+
+        initialize(other.rows, other.cols);
+
+        for (int i = 0; i < other.rows; i++) {
+            Node* p = other.headers[i]->right;
+
+            while (p != other.headers[i]) {
+                insert(p->row, p->col, p->value);
+                p = p->right;
+            }
+        }
+    }
+
+    // Assignment operator
+    SparseMatrix& operator=(const SparseMatrix& other) {
+        if (this == &other) return *this;
+
+        clear();
+        in*tialize(other.rows, other.cols);
+
+*       for (int i =*0; i < other.rows; i++) {
+            Node* p = other.headers[i]->right;
+
+            while (p != other.headers[i]) {
+                insert(p->row, p->col, p->value);
+                p = p->right;
+            }
+        }
+
+        return *this;
+    }
+
+    // Destructor
+   *~SparseMatrix() {
+        clear();*    }
+
+    int Rows() const {
+    *   return rows;
+    }
+
+    int Col*() const {
+        return cols;
+  * }
+
+    // Input operator
+    frie*d istream& operator>>(*stream& in, SparseMatrix& m) {
+   *    int r, c;
+
+        if (!(in >>*r >> c)) return in;
+
+        if*(r < 0 || c < 0) {
+            in.*etstate*ios::failbit);
+            return *n;
+        }
+
+        SparseMatrix*temp(r, c);
+
+        for (int i =*0; i < r; i++) {
+            for (*nt j = 0; j < c; j++) {
+          *     int value;
+
+               *if (!(in >> value)) return in;
+
+  *             if (value != 0) {
+   *                temp.insert(i, j, *alue);
+                }
+         *  }
+       *}
+
+        m = temp;
+        retur* in*
+    }
+
+    // Output operator
+   *friend ostream& operator<<(ostream* out, const SparseMatrix& m) {
+   *    out*<< "Rows: " << m.rows << '\n';
+   *    out << "*olumns: " << m.cols << '\n';
+     *  out << "Nonzero*terms: " << m.terms << '\n';
+
+    *   for (int i = 0; i < m.rows; i++) {
+            Node* p = m.headers[i]->right;
+
+            for (int j = 0; j < m.cols; j++) {
+                if (p != m.headers[i] && p->col == j) {
+                    out << p->value << ' ';
+                    p = p->right;
+                }
+                else {
+                    out << 0 << ' ';
+                }
+            }
+
+            out << '\n';
+        }
+
+        return out;
+    }
+
+    // Matrix addition
+    SparseMatrix operator+(const SparseMatrix& b) const {
+        if (rows != b.rows || cols != b.cols) {
+            cout << "Addition error: sizes do not match!\n";
+            return SparseMatrix();
+        }
+
+        SparseMatrix result(rows, cols);
+
+        for (int i = 0; i < rows; i++) {
+            Node* a = headers[i]->right;
+            Node* bb = b.headers[i]->right;
+
+            while (a != headers[i] || bb != b.headers[i]) {
+                if (bb == b.headers[i] ||
+                    (a != headers[i] && a->col < bb->col)) {
+
+                    result.insert(i, a->col, a->value);
+                    a = a->right;
+                }
+                else if (a == headers[i] || bb->col < a->col) {
+                    result.insert(i, bb->col, bb->value);
+                    bb = bb->right;
+                }
+                else {
+                    int sum = a->value + bb->value;
+
+                    if (sum != 0) {
+                        result.insert(i, a->col, sum);
+                    }
+
+                    a = a->right;
+                    bb = bb->right;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    // Matrix multiplication
+    SparseMatrix operator*(const SparseMatrix& b) c*nst {
+        if (cols != b.rows) *
+            cout << "Multiplicati*n error: sizes do not match!\n";
+ *          return SparseMatrix();
+        }
+
+        SparseMatrix result(rows, b.cols);
+
+        for (int i = 0; i < rows; i++) {
+            Node* a = headers[i]->right;
+
+            while (a != headers[i]) {
+                int k = a->col;
+                Node* bb = b.headers[k]->right;
+
+                while (bb != b.headers[k]) {
+                    int j = bb->col;
+
+                    int value = result.getValue(i, j)
+                              + a->value * bb->value;
+
+                    result.insert(i, j, value);
+
+                    bb = bb->right;
+                }
+
+                a = a->right;
+            }
+        }
+
+        return result;
+    }
+
+    // Matrix transpose
+    SparseMatrix Transpose() const {
+        SparseMatrix result(cols, rows);
+
+        for (int i = 0; i < rows; i++) {
+            Node* p = headers[i]->right;
+
+            while (p != headers[i]) {
+                result.insert(p->col, p->row, p->value);
+                p = p->right;
+            }
+        }
+
+        return result;
+    }
+};
+
+int main() {
+    SparseMatrix A, B;
+
+    cout << "Enter Matrix A (rows cols, then values):\n";
+
+    if (!(cin >> A)) {
+        cout << "Invalid Matrix A!\n";
+        return 1;
+    }
+
+    cout << "Enter Matrix B (rows cols, then values):\n";
+
+    if (!(cin >> B)) {
+        cout << "Invalid Matrix B!\n";
+        return 1;
+    }
+
+    int choice = 0;
+
+    do {
+        cout << "\n========== Sparse Matrix Menu ==========\n";
+        cout << "1. Display Matrix A\n";
+        cout << "2. Display Matrix B\n";
+        cout << "3. Add Matrices (A + B)\n";
+        cout << "4. Multiply Matrices (A * B)\n";
+        cout << "5. Transpose Matrix A\n";
+        cout << "6. Transpose Matrix B\n";
+        cout << "7. Exit\n";
+        cout << "Enter your choice: ";
+
+        if (!(cin >> choice)) {
+            if (cin.eof()) break;
+
+            cin.clear();
+            cin.ignore(10000, '\n');
+
+            cout << "Invalid choice!\n";
+            continue;
+        }
+
+        switch (choice) {
+        case 1:
+            cout << "\nMatrix A:\n" << A;
+            break;
+
+        case 2:
+            cout << "\nMatrix B:\n" << B;
+            break;
+
+        case 3:
+            if (A.Rows() == B.Rows() && A.Cols() == B.Cols()) {
+                cout << "\nA + B:\n" << A + B;
+            }
+            else {
+                cout << "Addition error: sizes do not match!\n";
+            }
+            break;
+
+        case 4:
+            if (A.Cols() == B.Rows()) {
+                cout << "\nA * B:\n" << A * B;
+            }
+            else {
+                cout << "Multiplication error: sizes do not match!\n";
+            }
+            break;
+
+        case 5:
+            cout << "\nTranspose of A:\n" << A.Transpose();
+            break;
+
+        case 6:
+            cout << "\nTranspose of B:\n" << B.Transpose();
+            break;
+
+        case 7:
+            cout << "Program ended.\n";
+            break;
+
+        default:
+            cout << "Please enter 1 to 7.\n";
+        }
+
+    } while (choice != 7);
+
+    return 0;
+}
+```
 
 ---
 
 ## 一些重點
 
-### 1. 為什麼要使用 friend？
-
-因為 `SparseMatrix` 裡面的：
-
-```cpp
-Node* head;
-Node** headers;
-int rows;
-int cols;
-int terms;
-```
-
-都是 `private`。
-
-一般外部函式不能直接使用。
-
-但是 `operator>>` 和 `operator<<` 需要讀取或修改矩陣內部資料。
-
-所以使用：
-
-```cpp
-friend istream& operator>>(istream& in, SparseMatrix& m);
-friend ostream& operator<<(ostream& out, const SparseMatrix& m);
-```
-
-讓這兩個函式可以存取類別裡面的私有成員。
-
-### 2. 為什麼要使用 new 和 delete？
-
-因為這次使用動態鏈結串列。
-
-建立節點時：
-
-```cpp
-new Node();
-```
-
-節點會被建立在動態記憶體中。
-
-如果不用了，就需要：
-
-```cpp
-delete
-```
-
-釋放記憶體。
-
-不然可能造成記憶體洩漏。
-
-### 3. 為什麼不能把同一個節點刪除兩次？
-
-因為每個非零元素同時存在於：
-
-- 橫向串列
-- 縱向串列
-
-但它們指向的是同一個節點。
-
-所以 `clear()` 只需要沿著每一列的 `right` 刪除非零節點。
-
-如果又沿著 `down` 再刪一次，就可能造成錯誤。
-
-### 4. 為什麼要寫複製建構子？
-
-例如：
-
-```cpp
-SparseMatrix B = A;
-```
-
-如果只是直接複製指標，就會變成 A 和 B 指向同一批節點。
-
-當其中一個矩陣被刪除時，另一個矩陣的指標就可能出問題。
-
-所以需要複製建構子，重新建立一份節點。
-
-這樣 A 和 B 才是兩個獨立的矩陣。
+- **`friend`**：讓 `operator>>` 和 `operator<<` 可以存取類別的私有資料。
+- **`Node** headers`**：使用動態指標陣列管理 Header Node。
+- **環狀串列**：最後一個節點指回標頭，走回標頭就代表結束。
+- **`new` 和 `delete`**：動態建立節點，使用完後釋放記憶體。
+- **複製建構子**：避免兩個矩陣共用同一批節點。
+- **`insert()`**：插入元素時，需要同時更新 `right` 和 `down`。
 
 ---
 
 ## 效能分析
 
-這次使用稀疏矩陣，主要目的是減少儲存大量 0 的空間。
-
-先定義：
+令：
 
 - `R`：矩陣列數。
 - `C`：矩陣行數。
 - `t`：非零元素數量。
-- `tA`：矩陣 A 的非零元素數量。
-- `tB`：矩陣 B 的非零元素數量。
+- `tA`、`tB`：兩個矩陣的非零元素數量。
 - `tR`：結果矩陣的非零元素數量。
 
 ### 時間複雜度
@@ -687,89 +636,25 @@ SparseMatrix B = A;
 | 功能 | 時間複雜度 | 原因 |
 |---|---|---|
 | `initialize()` | O(max(R,C)) | 建立標頭節點 |
-| `getValue()` | O(C) | 最多走訪指定列的所有非零元素 |
-| `insert()` | O(R+C) | 要尋找橫向和縱向的插入位置 |
-| `clear()` | O(t+max(R,C)) | 刪除所有非零節點與標頭 |
-| `operator>>` | O(RC+t(R+C)) | 讀取所有位置，非零元素再插入 |
-| `operator<<` | O(RC) | 輸出完整矩陣，包括 0 |
-| `operator+` | O(tA+tB+tR(R+C)) | 合併兩個串列，結果透過 `insert()` 插入 |
-| `operator*` | 依非零元素分布而定 | 只處理非零元素的乘積，但需要查找與更新結果 |
-| `Transpose()` | O(t(R+C)+max(R,C)) | 每個非零元素交換位置後插入 |
-
-這裡的時間複雜度是依照目前程式的寫法分析，不是所有稀疏矩陣實作都一樣。
-
-### 為什麼 insert() 不是 O(1)？
-
-因為我們沒有直接知道節點應該插在哪裡。
-
-必須先找到：
-
-```cpp
-rowPrev
-```
-
-以及：
-
-```cpp
-colPrev
-```
-
-才能把新節點接上去。
-
-所以雖然真正修改指標只需要幾行，但前面尋找位置還是需要時間。
+| `insert()` | O(R+C) | 尋找橫向和縱向位置 |
+| `getValue()` | O(C) | 搜尋指定列 |
+| `clear()` | O(t+max(R,C)) | 刪除所有節點 |
+| `operator>>` | O(RC+t(R+C)) | 讀取矩陣並插入資料 |
+| `operator<<` | O(RC) | 輸出完整矩陣 |
+| `operator+` | O(tA+tB+tR(R+C)) | 合併兩個串列並插入結果 |
+| `operator*` | 依非零元素分布而定 | 需要重複搜尋並更新結果 |
+| `Transpose()` | O(t(R+C)+max(R,C)) | 交換座標後插入 |
 
 ### 空間複雜度
 
-| 功能 | 空間複雜度 | 原因 |
-|---|---|---|
-| 一個稀疏矩陣 | O(t+max(R,C)) | 只儲存非零元素與標頭節點 |
-| 加法 | O(tR+max(R,C)) | 建立結果矩陣 |
-| 乘法 | O(tR+max(R,C)) | 建立結果矩陣 |
-| 轉置 | O(t+max(R,C)) | 建立交換列、行後的新矩陣 |
-| `getValue()` | O(1) | 只使用少量指標 |
-| `insert()` | O(1) 額外空間 | 每次最多建立一個節點 |
+| 功能 | 空間複雜度 |
+|---|---|
+| 儲存矩陣 | O(t+max(R,C)) |
+| 加法、乘法結果 | O(tR+max(結果列數,結果行數)) |
+| 轉置 | O(t+max(R,C)) |
+| `getValue()` 額外空間 | O(1) |
 
-### 和一般二維陣列比較
-
-假設有一個：
-
-```text
-100 × 100
-```
-
-的矩陣。
-
-總共有：
-
-```text
-10000
-```
-
-個位置。
-
-如果只有 20 個數字不是 0。
-
-一般二維陣列仍然需要儲存：
-
-```text
-10000 個數字
-```
-
-但稀疏矩陣只需要建立：
-
-```text
-20 個非零資料節點
-```
-
-以及：
-
-```text
-100 個 Header Node
-```
-
-不過每個節點還需要額外儲存座標和指標，所以不能直接說記憶體只剩原本的 20/10000。
-
-真正節省多少空間，還是要看節點的大小。
+稀疏矩陣的優點是只儲存非零元素，但每個節點還需要座標和指標，因此不是所有矩陣都適合使用這種方式。
 
 ---
 
@@ -777,19 +662,19 @@ colPrev
 
 ### 測試案例
 
-| 測試 | 矩陣 A | 矩陣 B | 預期結果 |
-|---|---|---|---|
-| 1 基本加法 | 2×2 | 2×2 | 正常相加 |
-| 2 基本乘法 | 2×2 | 2×2 | 正常相乘 |
-| 3 非正方形矩陣 | 2×3 | 3×2 | 可以相乘 |
-| 4 全部都是 0 | 2×2 | 2×2 | 結果仍然是 0 |
-| 5 加法相消 | 2×2 | 2×2 | 非零節點數量變成 0 |
-| 6 不同大小 | 2×3 | 3×2 | 加法顯示錯誤 |
-| 7 轉置 | 2×3 | 不影響 | 轉置成 3×2 |
+| 測試 | 目的 | 預期結果 |
+|---|---|---|
+| 1 | 基本加法 | 正常相加 |
+| 2 | 基本乘法 | 正常相乘 |
+| 3 | 非正方形矩陣 | 可以相乘 |
+| 4 | 全零矩陣 | 非零項數為 0 |
+| 5 | 加法相消 | 結果為 0 |
+| 6 | 不同大小矩陣 | 顯示錯誤訊息 |
+| 7 | 矩陣轉置 | 列和行交換 |
 
-### 測試一：基本加法、乘法與轉置
+### 測試一：基本運算
 
-輸入矩陣 A：
+輸入 A：
 
 ```text
 2 2
@@ -797,7 +682,7 @@ colPrev
 0 2
 ```
 
-輸入矩陣 B：
+輸入 B：
 
 ```text
 2 2
@@ -805,42 +690,30 @@ colPrev
 0 5
 ```
 
-選擇 `3`，預期加法：
+**加法：**
 
 ```text
-A + B:
-Rows: 2
-Columns: 2
-Nonzero terms: 3
 4 4
 0 7
 ```
 
-選擇 `4`，預期乘法：
+**乘法：**
 
 ```text
-A * B:
-Rows: 2
-Columns: 2
-Nonzero terms: 3
 3 4
 0 10
 ```
 
-選擇 `5`，預期 A 的轉置：
+**A 的轉置：**
 
 ```text
-Transpose of A:
-Rows: 2
-Columns: 2
-Nonzero terms: 2
 1 0
 0 2
 ```
 
 ### 測試二：非正方形矩陣
 
-矩陣 A：
+A：
 
 ```text
 2 3
@@ -848,7 +721,7 @@ Nonzero terms: 2
 0 3 0
 ```
 
-矩陣 B：
+B：
 
 ```text
 3 2
@@ -864,18 +737,11 @@ Nonzero terms: 2
 0 15
 ```
 
-因為：
+加法則會顯示尺寸不符合的錯誤訊息。
 
-```text
-1×4 + 0×0 + 2×6 = 16
-0×0 + 3×5 + 0×0 = 15
-```
+### 測試三：全零矩陣
 
-這組測試可以確認程式不只能處理正方形矩陣。
-
-### 測試三：全部都是 0
-
-矩陣 A：
+A 和 B：
 
 ```text
 2 2
@@ -883,15 +749,7 @@ Nonzero terms: 2
 0 0
 ```
 
-矩陣 B：
-
-```text
-2 2
-0 0
-0 0
-```
-
-預期加法與乘法都是：
+預期加法和乘法都是：
 
 ```text
 0 0
@@ -904,11 +762,9 @@ Nonzero terms: 2
 Nonzero terms: 0
 ```
 
-這組測試主要是確認沒有非零元素時，環狀串列仍然能正常運作。
+### 測試四：加法相消
 
-### 測試四：相加後變成 0
-
-矩陣 A：
+A：
 
 ```text
 2 2
@@ -916,7 +772,7 @@ Nonzero terms: 0
 0 3
 ```
 
-矩陣 B：
+B：
 
 ```text
 2 2
@@ -931,20 +787,7 @@ Nonzero terms: 0
 0 0
 ```
 
-而且：
-
-```text
-Nonzero terms: 0
-```
-
-因為：
-
-```text
-5 + (-5) = 0
-3 + (-3) = 0
-```
-
-結果為 0 的位置不應該建立節點。
+`Nonzero terms` 應該是 0。
 
 ---
 
@@ -962,7 +805,7 @@ B:
 0 5
 ```
 
-### 加法
+加法：
 
 ```text
 1+3 = 4
@@ -971,14 +814,7 @@ B:
 2+5 = 7
 ```
 
-結果：
-
-```text
-4 4
-0 7
-```
-
-### 乘法
+乘法：
 
 ```text
 左上：1×3 + 0×0 = 3
@@ -987,62 +823,17 @@ B:
 右下：0×4 + 2×5 = 10
 ```
 
-結果：
-
-```text
-3 4
-0 10
-```
-
-### 轉置
-
-```text
-原本：
-1 0
-0 2
-
-轉置：
-1 0
-0 2
-```
-
-因為這個矩陣剛好是對角矩陣，所以轉置後不會改變。
+結果與預期輸出一致。
 
 ---
 
 ## 效能量測
 
-### 怎麼量？
+這次主要先分析時間複雜度，沒有另外記錄實際執行時間。
 
-這次可以使用不同大小的矩陣來測試，例如：
+之後可以使用不同大小的矩陣，例如 `10×10`、`50×50`、`100×100`，並控制非零元素比例，測試加法、乘法和轉置的執行時間。
 
-```text
-10 × 10
-50 × 50
-100 × 100
-200 × 200
-```
-
-每一種矩陣都可以測試：
-
-1. 建立矩陣。
-2. 矩陣加法。
-3. 矩陣乘法。
-4. 矩陣轉置。
-
-因為稀疏矩陣的效率會受到非零元素數量影響，所以除了矩陣大小，也需要控制非零元素的比例。
-
-例如：
-
-- 非零元素占 5%。
-- 非零元素占 20%。
-- 非零元素占 50%。
-
-這樣才能比較不同稀疏程度的效能。
-
-目前程式沒有加入計時功能，因此這裡先不填寫實際毫秒數。
-
-等真正測量後，再把結果放進報告會比較準確。
+因為稀疏矩陣的效率會受到非零元素數量影響，所以不能只比較矩陣大小。
 
 ---
 
@@ -1050,54 +841,44 @@ B:
 
 ### 這次學到什麼
 
-1. **原來矩陣不一定要使用二維陣列。** 以前想到矩陣，就會直接想到 `int matrix[10][10]`。但這次才知道，如果矩陣裡面有很多 0，其實可以只儲存非零元素。不過如果大部分位置都有數字，使用鏈結串列反而可能需要更多空間，因為每個節點還要記錄座標和指標。
+1. **矩陣不一定要用二維陣列。** 如果矩陣有大量的 0，可以只儲存非零元素，減少不必要的資料。
 
-2. **一個節點可以有不只一個指標。** 上次多項式作業只有 `link`，這次變成 `right`、`down`、`next`。一開始真的比較難想像，後來才理解，這些指標只是負責不同方向的連接。
+2. **一個節點可以有多個連結方向。** 上次多項式只需要一個 `link`，這次使用 `right` 和 `down`，讓我更了解鏈結串列可以有不同的應用方式。
 
-3. **插入節點不能只考慮一個方向。** 以前寫鏈結串列，只需要修改一個方向的連結。但這次插入一個元素，要同時更新橫向和縱向。如果只更新 `right`，沒有更新 `down`，就會造成兩個方向的資料不一致。
+3. **插入節點需要注意資料的一致性。** 因為同一個節點同時存在於橫向和縱向串列，所以兩個方向都必須正確連接。
 
-4. **矩陣乘法需要先理解數學規則。** 這次在測試乘法時，我一開始也搞混為什麼結果會出現 4。後來才知道，矩陣乘法不是相同位置直接相乘，而是 A 的一整列乘上 B 的一整行，再把結果加起來。
-
-5. **使用選單讓測試比較方便。** 原本程式會一次把所有結果印出來。後來改成選單後，只要輸入一次矩陣 A 和 B，就可以重複選擇加法、乘法或轉置。
+4. **矩陣乘法需要先理解數學規則。** 一開始容易把矩陣乘法當成對應位置相乘，後來透過手算才比較清楚程式的運作方式。
 
 ### 遇到的困難
 
-- **Header Node 的連結方式。** 一開始使用 `previous->right = headers[i]` 把 Header Node 串起來，但 `right` 本來就要負責連接同一列的非零元素，這樣會讓兩種用途互相衝突。後來改成使用 `next`，讓 Header Node 使用自己的連結方式。
+- **Header Node 的連結方式。** 一開始使用 `right` 連接標頭節點，結果影響原本的列串列，後來改成使用額外的 `next` 指標。
 
-- **`Node**` 比一般指標更難理解。** 以前比較常看到 `Node* p`，但這次需要 `Node** headers`。一開始看到兩個星號真的不知道是什麼，後來把它想成可以管理一整組 Header Node 的指標，才比較理解。
+- **雙重指標 `Node**`。** 剛開始不太理解兩個星號的用途，後來才知道可以用來管理一組節點指標。
 
-- **矩陣乘法容易算錯。** 加法只要相同位置相加，但乘法要考慮列和行的對應關係。尤其是 `A[i][k] * B[k][j]`，中間的 `k` 要相同。如果沒有先手算，就很容易把程式寫錯。
+- **矩陣乘法。** 因為需要對應不同的列和行，所以比加法更容易寫錯。
 
-- **記憶體管理。** 因為使用 `new` 建立節點，所以最後也要使用 `delete`。而且一個非零節點同時存在於橫向和縱向串列中，如果刪除兩次，就可能發生錯誤。
+- **記憶體管理。** 每個非零節點同時被兩個方向的串列使用，因此刪除時必須避免重複釋放記憶體。
 
 ### 還可以更好的地方
 
-1. **改善矩陣乘法的效率。** 目前乘法每次計算出一個數字，都會呼叫 `getValue()` 和 `insert()`，這兩個函式都可能需要走訪鏈結串列。之後可以考慮先累積一整列的結果，再一次建立節點。
+1. **改善乘法效率。** 目前每次累加都需要呼叫 `getValue()` 和 `insert()`，之後可以減少重複搜尋。
 
-2. **改善錯誤處理。** 目前如果矩陣大小不符合加法或乘法條件，程式會顯示錯誤訊息，再回傳一個空矩陣。之後可以改成先在選單判斷矩陣大小，只有符合條件才執行運算。
+2. **改善錯誤處理。** 可以增加更多輸入檢查，避免不合理的矩陣大小或數值造成問題。
 
-3. **加入重新輸入矩陣的功能。** 目前程式只能在一開始輸入 A 和 B。如果輸入錯誤，就需要重新執行程式。之後可以在選單加入重新輸入矩陣的功能。
+3. **加入重新輸入功能。** 目前如果要更換矩陣，需要重新執行程式。
 
-4. **改善 Header Node 的設計。** 目前使用額外的 `next` 指標連接 Header Node。雖然比較容易理解，但如果要完全符合課本的原始設計，還可以再調整節點結構。
-
-5. **加入效能測試。** 這次已經知道稀疏矩陣可以減少儲存 0 的空間，但實際執行速度到底差多少，還沒有完整測量。之後可以測試不同矩陣大小與非零元素比例。
+4. **改善 Header Node 設計。** 目前使用額外的 `next` 指標，之後可以研究更接近課本原始結構的寫法。
 
 ### 最後的總結
 
-這次作業是第四份資料結構作業了。
+這次是第四份資料結構作業，和上次的多項式環狀鏈結串列相比，這次的稀疏矩陣又增加了不少難度。
 
-原本以為上次多項式的環狀鏈結串列已經夠難了，結果這次稀疏矩陣還要同時處理橫向和縱向的連結，難度又增加不少。
+上次只需要使用一個指標連接下一個節點，但這次每個非零元素都需要透過 `right` 和 `down` 連接不同方向的節點，所以在建立和插入節點時，需要考慮的事情也變多了。
 
-尤其是 `right`、`down` 和 Header Node 的關係，一開始真的很容易搞混。
+我覺得這次比較困難的地方是 Header Node 的設計，以及矩陣乘法的計算方式。尤其是指標連結的部分，只要有一個地方接錯，就可能影響整個串列。
 
-而且這次不只是資料結構比較複雜，連矩陣乘法的數學規則也要先弄懂，不然就算程式寫出來，也不知道結果到底對不對。
+不過這次也讓我發現，資料結構不只是把資料存起來而已，還需要考慮使用什麼方式儲存比較有效率。像稀疏矩陣就不需要把所有的 0 都存進去，而是只記錄真正需要的非零元素。
 
-不過這次也讓我發現，**同樣是矩陣，不一定只能使用二維陣列來儲存。**
+雖然目前對指標和動態記憶體還沒有非常熟練，但經過這幾次作業，已經比一開始更能理解鏈結串列的運作方式。
 
-如果資料裡面有很多 0，就可以換一種方式，只記錄真正需要的數字。
-
-我覺得這就是資料結構這門課比較重要的地方，不只是把程式寫出來，而是要去想怎麼儲存資料，才比較適合現在的問題。
-
-從第一份作業寫到第四份，雖然還是常常被指標和鏈結串列搞得很亂，但至少現在看到 `Node*`、`new`、`delete`，已經不像一開始那麼陌生了。
-
-這次最大的收穫應該就是，**開始比較能理解一個節點為什麼需要不同的指標，以及這些指標到底是怎麼把資料連接起來的。**
+整體來說，這次作業讓我對環狀鏈結串列有更進一步的認識，也學到如何把之前學過的資料結構應用在不同的問題上。
